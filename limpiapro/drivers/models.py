@@ -25,6 +25,7 @@ class DriverUpdate:
         is_critical: True para clases de riesgo (GPU, red, chipset, ...).
         requires_reboot: True si Windows pide reinicio tras instalarlo.
         is_downloaded: True si WUAPI ya lo tiene descargado.
+        hardware_id: ID de hardware del dispositivo (para el rollback).
     """
 
     update_id: str
@@ -38,8 +39,50 @@ class DriverUpdate:
     is_critical: bool
     requires_reboot: bool
     is_downloaded: bool = False
+    hardware_id: str = ""
 
     @property
     def display_name(self) -> str:
         """Nombre util para la lista (dispositivo o titulo como respaldo)."""
         return self.device or self.title
+
+
+@dataclass(frozen=True)
+class SafetyReport:
+    """Resultado del preflight antes de instalar.
+
+    Attributes:
+        ok: True cuando se puede instalar.
+        blockers: Claves estables de bloqueo ("admin", "battery", "disk",
+            "reboot", "offline", "restore_point"); la UI las traduce.
+        restore_point: True si se creo el punto de restauracion.
+        backup_dir: Carpeta con los drivers exportados ("" si fallo).
+        warnings: Claves de aviso no bloqueantes ("backup_failed").
+    """
+
+    ok: bool
+    blockers: tuple[str, ...] = ()
+    restore_point: bool = False
+    backup_dir: str = ""
+    warnings: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class InstallOutcome:
+    """Resultado de instalar una actualizacion concreta."""
+
+    update_id: str
+    device: str
+    ok: bool
+    error: str = ""
+    reboot_required: bool = False
+
+
+@dataclass(frozen=True)
+class RollbackOutcome:
+    """Resultado de revertir un dispositivo a su driver anterior."""
+
+    hardware_id: str
+    device: str
+    ok: bool
+    error: str = ""

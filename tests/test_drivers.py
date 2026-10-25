@@ -115,12 +115,102 @@ def test_main_window_nav_lists_drivers():
     assert "drivers" in {key for key, _label in _NAV}
 
 
+def test_safety_blockers(monkeypatch):
+    import limpiapro.drivers.safety as safety
+
+    monkeypatch.setattr(safety, "is_admin", lambda: False)
+    monkeypatch.setattr(safety, "on_ac_power", lambda: False)
+    monkeypatch.setattr(safety, "free_bytes", lambda: 0)
+    monkeypatch.setattr(safety, "pending_reboot", lambda: True)
+    monkeypatch.setattr(safety, "is_online", lambda: False)
+    assert safety.check_blockers() == (
+        "admin", "battery", "disk", "reboot", "offline")
+
+
+def test_safety_prepare_requires_restore_point(monkeypatch):
+    import limpiapro.drivers.safety as safety
+
+    monkeypatch.setattr(safety, "check_blockers", lambda: ())
+    monkeypatch.setattr(safety, "create_restore_point", lambda: (False, "boom"))
+    report = safety.prepare()
+    assert report.ok is False
+    assert report.blockers == ("restore_point",)
+
+
+def test_safety_prepare_warns_when_backup_fails(monkeypatch):
+    import limpiapro.drivers.safety as safety
+
+    monkeypatch.setattr(safety, "check_blockers", lambda: ())
+    monkeypatch.setattr(safety, "create_restore_point", lambda: (True, ""))
+    monkeypatch.setattr(safety, "export_drivers", lambda dest: (False, "nope"))
+    monkeypatch.setattr(safety, "backup_dir", lambda: r"C:\tmp\drivers")
+    report = safety.prepare()
+    assert report.ok is True and report.restore_point is True
+    assert report.warnings == ("backup_failed",)
+
+
+def _update(uid: str, device: str) -> DriverUpdate:
+    return DriverUpdate(
+        update_id=uid, title="t", device=device, provider="p", version="1",
+        date="", size_bytes=0, category="Net", is_critical=True,
+        requires_reboot=False)
+
+
+def test_install_updates_uses_backend_and_reports_progress():
+    from limpiapro.drivers.wuapi import install_updates
+
+    updates = [_update("1", "A"), _update("2", "B")]
+    calls = []
+
+    class _Backend:
+        def install(self, update):
+            calls.append(update.update_id)
+            ok = update.update_id == "1"
+            return ok, "" if ok else "boom", ok
+
+    events = []
+    outcomes = install_updates(
+        updates, on_progress=lambda *msg: events.append(msg),
+        backend=_Backend())
+    assert calls == ["1", "2"]
+    assert [outcome.ok for outcome in outcomes] == [True, False]
+    assert outcomes[0].reboot_required is True
+    assert events[0][0] == "start" and events[-1][0] == "done"
+
+
+def test_install_updates_stops_on_cancel():
+    from limpiapro.drivers.wuapi import install_updates
+
+    updates = [_update(str(i), str(i)) for i in range(3)]
+    calls = []
+
+    class _Backend:
+        def install(self, update):
+            calls.append(update.update_id)
+            return True, "", False
+
+    outcomes = install_updates(
+        updates, backend=_Backend(),
+        should_cancel=lambda: len(calls) >= 1)
+    assert calls == ["0"]
+    assert len(outcomes) == 1
+
+
+def test_rollback_requires_admin(monkeypatch):
+    import limpiapro.drivers.rollback as rollback
+
+    monkeypatch.setattr(rollback, "is_admin", lambda: False)
+    outcome = rollback.rollback_driver("pci\\ven_8086&dev_9d10", "Dev")
+    assert outcome.ok is False
+    assert outcome.error == "admin"
+
+
 def test_page_smoke_builds_offscreen(qapp):
     from limpiapro.ui.pages.drivers_page import DriversPage
 
     page = DriversPage(host=None)
-    assert page.tree.columnCount() == 5
-    page._on_done([
+    assert page.tree.columnCount() == 6
+    page._on_scan_done([
         DriverUpdate(update_id="1", title="t", device="Dev", provider="Vendor",
                      version="9.9", date="2026-01-01", size_bytes=2048,
                      category="Display", is_critical=True,

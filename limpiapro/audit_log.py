@@ -51,7 +51,7 @@ from .utils import _rotate_log_file, redact_user_paths
 # Type definitions for operation and result values.
 # These provide static type checking and IDE autocompletion.
 Operation = Literal["cleanup", "scan", "preview", "uninstall", "startup", 
-                    "duplicates", "tasks", "processes", "update"]
+                    "duplicates", "tasks", "processes", "update", "drivers"]
 Result = Literal["success", "failed", "skipped"]
 
 # Bounded-log policy: audit.jsonl records one line per (category, action)

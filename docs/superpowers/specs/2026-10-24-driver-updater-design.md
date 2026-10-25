@@ -79,6 +79,18 @@ Paquete `limpiapro/drivers/`:
 - `MaxDownloadSize` llega como `tagDEC` y `DriverVerDate` como fecha OLE
   (float): ambos se decodifican a mano.
 
+## Estado de implementacion
+
+- **F1** deteccion (WUAPI tipado, firmware excluido) implementada.
+- **F2** instalacion implementada: preflight (admin, bateria, disco,
+  reinicio, conexion), punto de restauracion (`SRSetRestorePointW`), backup
+  (`pnputil /export-driver`), descarga + instalacion de uno en uno, progreso,
+  cancelacion entre drivers y sin reinicios automaticos.
+- **F3** rollback implementado con `DiRollbackDriver` por hardware ID.
+- Diagnostico headless anadido: `LimpiaPro.exe --drivers-scan`.
+- Verificado en los tres binarios empaquetados (oneFile, OneDir, Debug):
+  detecta 9 actualizaciones.
+
 ## Riesgos- `comtypes` en PyInstaller (hook/`comtypes.gen`): verificar en build (F4).
 - `wuauserv` deshabilitado: detectar y avisar.
 - Rollback depende de que Windows conserve el driver anterior.

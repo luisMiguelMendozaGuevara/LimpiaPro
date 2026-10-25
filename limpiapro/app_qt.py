@@ -130,6 +130,13 @@ def main() -> None:
     if "--version" in sys.argv:
         print(f"{APP_NAME} {APP_VERSION}")
         return
+    if "--drivers-scan" in sys.argv:
+        # Diagnostico headless: verifica WUAPI/comtypes en el exe empaquetado
+        # (no abre ventana ni instala nada).
+        from .drivers import DriverService
+        updates = DriverService().scan()
+        print(f"drivers scan: {len(updates)} updates")
+        return
     if "--smoke-test" in sys.argv:
         # Build the application graph without a window (packaged CI).
         from .controller import LimpiaProController

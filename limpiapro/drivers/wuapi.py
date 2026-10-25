@@ -20,7 +20,7 @@ import os
 import re
 from datetime import date, datetime, timedelta
 
-from .models import DriverUpdate
+from .models import DriverUpdate, InstallOutcome
 
 # Clases de driver que son firmware y NUNCA se ofrecen: un flasheo fallido
 # deja el equipo inservible.
@@ -180,6 +180,7 @@ def to_update(raw, module=None) -> DriverUpdate | None:
         is_critical=is_critical(class_name),
         requires_reboot=reboot,
         is_downloaded=bool(getattr(source, "IsDownloaded", False)),
+        hardware_id=_text(getattr(source, "DriverHardwareID", "")),
     )
 
 
@@ -237,3 +238,112 @@ def _friendly_error(exc: Exception) -> str:
             or "0x80244019" in lowered):
         return "Windows Update no esta disponible (servicio detenido o sin red)."
     return text
+
+
+class WuapiInstallBackend:
+    """Descarga e instala una actualizacion cada vez (COM).
+
+    Se crea en el hilo del worker (COM se inicializa por hilo) y se cierra
+    al terminar. La sesion y el catalogo se reutilizan entre drivers.
+    """
+
+    def __init__(self):
+        import comtypes
+        import comtypes.client
+
+        self._comtypes = comtypes
+        self._client = comtypes.client
+        comtypes.CoInitialize()
+        try:
+            self._module = _wuapi_module()
+            self._session = comtypes.client.CreateObject(
+                "Microsoft.Update.Session",
+                interface=self._module.IUpdateSession)
+            self._items = self._search()
+        except Exception:
+            with contextlib.suppress(Exception):
+                comtypes.CoUninitialize()
+            raise
+
+    def _search(self) -> dict:
+        """Catalogo actual de drivers instalables, por UpdateID."""
+        searcher = self._session.CreateUpdateSearcher()
+        result = searcher.Search(_DRIVER_QUERY)
+        items: dict = {}
+        collection = result.Updates
+        for index in range(collection.Count):
+            item = collection.Item(index)
+            with contextlib.suppress(Exception):
+                items[_text(item.Identity.UpdateID).lower()] = item
+        return items
+
+    def install(self, update) -> tuple[bool, str, bool]:
+        """Descargar e instalar `update`.
+
+        Returns:
+            tuple[bool, str, bool]: (exito, mensaje de error, requiere
+            reinicio).
+        """
+        item = self._items.get(update.update_id.lower())
+        if item is None:
+            return False, "not_found", False
+        collection = self._client.CreateObject(
+            "Microsoft.Update.UpdateColl",
+            interface=self._module.IUpdateCollection)
+        collection.Add(item)
+        downloader = self._session.CreateUpdateDownloader()
+        downloader.Updates = collection
+        downloader.Download()
+        installer = self._session.CreateUpdateInstaller()
+        installer.Updates = collection
+        result = installer.Install()
+        code = int(result.ResultCode)
+        ok = code in (2, 3)  # Succeeded / SucceededWithErrors
+        return ok, "" if ok else f"ResultCode {code}", bool(result.RebootRequired)
+
+    def close(self) -> None:
+        """Liberar COM en este hilo."""
+        with contextlib.suppress(Exception):
+            self._comtypes.CoUninitialize()
+
+
+def install_updates(updates, on_progress=None, should_cancel=None,
+                    backend=None) -> list[InstallOutcome]:
+    """Descargar e instalar las actualizaciones seleccionadas, de una en una.
+
+    Args:
+        updates: Iterable de `DriverUpdate`.
+        on_progress: callable(stage, index, total, device, ok); stage es
+            "start" (ok None) o "done" (ok bool).
+        should_cancel: callable() -> bool; se consulta entre drivers.
+        backend: inyectable en tests (debe exponer `install(update)` y,
+            opcionalmente, `close()`).
+
+    Returns:
+        list[InstallOutcome]: Un resultado por actualizacion intentada.
+    """
+    updates = list(updates)
+    own = backend is None
+    if own:
+        backend = WuapiInstallBackend()
+    outcomes: list[InstallOutcome] = []
+    total = len(updates)
+    try:
+        for index, update in enumerate(updates, 1):
+            if should_cancel and should_cancel():
+                break
+            if on_progress:
+                on_progress("start", index, total, update.device, None)
+            try:
+                ok, error, reboot = backend.install(update)
+            except Exception as exc:
+                ok, error, reboot = False, str(exc), False
+            outcomes.append(InstallOutcome(
+                update_id=update.update_id, device=update.device,
+                ok=ok, error=error, reboot_required=reboot))
+            if on_progress:
+                on_progress("done", index, total, update.device, ok)
+        return outcomes
+    finally:
+        if own:
+            backend.close()
