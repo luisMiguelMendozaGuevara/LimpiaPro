@@ -55,6 +55,7 @@ from . import theme as ui_theme
 from .dialogs import app_info, readonly_toplevel, structured_confirm
 from .pages import (
     CleanPage,
+    DriversPage,
     DuplicatePage,
     LogPage,
     SettingsPage,
@@ -73,6 +74,7 @@ _NAV = [
     ("startup", "nav.startup"),
     ("dupes", "nav.dupes"),
     ("update", "nav.update"),
+    ("drivers", "nav.drivers"),
     ("uninstall", "nav.uninstall"),
     ("log", "nav.log"),
     ("settings", "nav.settings"),
@@ -351,6 +353,8 @@ class MainWindow(QMainWindow):
                 page = DuplicatePage(self)
             elif key == "update":
                 page = UpdatePage(self)
+            elif key == "drivers":
+                page = DriversPage(self)
             elif key == "uninstall":
                 page = UninstallPage(self)
             elif key == "settings":

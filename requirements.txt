@@ -7,3 +7,6 @@ PySide6==6.11.2
 # Recycle-bin backend for the optional "move instead of delete" cleanup
 # mode (recycle_path / _delete_measured(to_recycle=True)).
 send2trash==2.1.0
+# WUAPI (driver updates) via late-bound COM. Pure Python and imported
+# lazily, so the cleaner still starts if it is missing.
+comtypes==1.4.17

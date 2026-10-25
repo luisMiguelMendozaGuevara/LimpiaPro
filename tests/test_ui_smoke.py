@@ -1,8 +1,8 @@
 """Headless smoke tests for the PySide6 replica (same interface as the
-legacy app: six pages, same flows).
+legacy app: same pages, same flows).
 
 Run with QT_QPA_PLATFORM=offscreen: no window server needed. These tests
-verify the window builds with the six original pages, navigation works,
+verify the window builds with the original pages, navigation works,
 analysis/cleaning update the clean-page rows, the UI never blocks while
 workers run, and run_async marshals results to the UI thread."""
 
@@ -50,18 +50,18 @@ def _spin(qapp, busy, timeout_ms=10000):
     assert not busy(), "operation did not finish in time"
 
 
-def test_window_builds_all_seven_pages(qapp, controller, settings):
+def test_window_builds_all_eight_pages(qapp, controller, settings):
     win = MainWindow(settings=settings, controller=controller)
     win.show()
     qapp.processEvents()
     try:
-        for key in ("clean", "startup", "dupes", "update",
+        for key in ("clean", "startup", "dupes", "update", "drivers",
                     "uninstall", "log", "settings"):
             win.show_page(key)
             qapp.processEvents()
-        assert set(win._pages) == {"clean", "startup", "dupes",
-                                   "update", "uninstall", "log", "settings"}
-        assert win.stack.count() == 7
+        assert set(win._pages) == {"clean", "startup", "dupes", "update",
+                                   "drivers", "uninstall", "log", "settings"}
+        assert win.stack.count() == 8
         assert set(win.nav_buttons) == set(win._pages)
         # the clean page has one row per category
         assert set(win.pages_clean.rows) == {"a", "b"}

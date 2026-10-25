@@ -56,6 +56,13 @@ _ICONS: dict[str, str] = {
         '<polyline points="7 10 12 15 17 10"/>'
         '<line x1="12" x2="12" y1="15" y2="3"/>'
     ),
+    "drivers": (
+        '<rect x="7" y="7" width="10" height="10" rx="2"/>'
+        '<path d="M9 2v3"/><path d="M15 2v3"/>'
+        '<path d="M9 19v3"/><path d="M15 19v3"/>'
+        '<path d="M2 9h3"/><path d="M2 15h3"/>'
+        '<path d="M19 9h3"/><path d="M19 15h3"/>'
+    ),
     "uninstall": (
         '<path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 '
         '8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/>'
@@ -160,6 +167,7 @@ NAV_ICONS: dict[str, str] = {
     "startup": "startup",
     "dupes": "dupes",
     "update": "update",
+    "drivers": "drivers",
     "uninstall": "uninstall",
     "log": "log",
     "settings": "gear",
