@@ -275,9 +275,8 @@ class DriversPage(QWidget):
         elif stage == "done":
             self.progress.setValue(index)
 
-    def _on_install_done(self, result) -> None:
+    def _on_install_done(self, state, report, outcomes) -> None:
         self._end_busy()
-        state, report, outcomes = result
         self._progress_queue = None
         if state == "blocked":
             self.status_lbl.setText(t("drivers.install_blocked"))

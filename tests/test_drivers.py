@@ -205,6 +205,21 @@ def test_rollback_requires_admin(monkeypatch):
     assert outcome.error == "admin"
 
 
+def test_install_done_marks_rows(monkeypatch, qapp):
+    import limpiapro.ui.pages.drivers_page as page_mod
+    from limpiapro.drivers.models import InstallOutcome, SafetyReport
+
+    monkeypatch.setattr(page_mod, "app_info", lambda *a, **k: None)
+    monkeypatch.setattr(page_mod, "app_confirm", lambda *a, **k: False)
+    page = page_mod.DriversPage(host=None)
+    update = _update("1", "Dev")
+    page._on_scan_done([update])
+    page._on_install_done(
+        "done", SafetyReport(ok=True, restore_point=True),
+        [InstallOutcome(update.update_id, update.device, True)])
+    assert "1" in page._installed
+
+
 def test_page_smoke_builds_offscreen(qapp):
     from limpiapro.ui.pages.drivers_page import DriversPage
 
