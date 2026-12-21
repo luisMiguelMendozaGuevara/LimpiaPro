@@ -44,7 +44,7 @@ class CacheStore(Protocol):
         """
         ...
 
-    def is_fresh(self, max_age_seconds: float | None = None, now: float | None = None) -> bool:
+    def is_fresh(self, max_age_seconds: float = ..., now: float | None = None) -> bool:
         """True when the cache can stand in for a fresh analysis."""
         ...
 
@@ -67,6 +67,8 @@ class CleanCategoryProtocol(Protocol):
     size: int
     files: int
     recycle_bin: bool
+    rules: list
+    is_rule_based: bool
 
     def scan(
         self,

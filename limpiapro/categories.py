@@ -287,24 +287,6 @@ class CleanCategory:
                         and not rule.is_excluded(entry.path)):
                     yield rule, entry.path, entry
 
-    def _iter_root_targets(self, rule, root, should_cancel=None):
-        """Yield (path, entry) targets for ONE (rule, root) pair.
-
-        Per-rule view of the same walk `_iter_group_targets` does for a whole
-        group; kept for callers/tests that exercise a single rule in isolation.
-
-        Args:
-            rule (WinAppRule): Rule whose masks/exclusions apply.
-            root (str): Normalized, existing, non-junction root path.
-            should_cancel (callable, optional): Cooperative cancellation.
-
-        Yields:
-            tuple[str, os.DirEntry | None]: (target_path, dir_entry_or_None).
-        """
-        for _rule, path, entry in self._iter_group_targets(
-                (root, bool(rule.recurse), [rule]), should_cancel):
-            yield path, entry
-
     def _walk_rule_group(self, group, should_cancel=None):
         """Materialize the targets of ONE (root, rules) group.
 

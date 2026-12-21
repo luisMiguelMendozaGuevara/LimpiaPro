@@ -507,51 +507,22 @@ class SafetyGuard:
             return parent, name
         return "", canon
 
-    def _under_critical_tree(self, norm: str, is_dir: bool) -> bool:
-        """Check whether `norm` falls inside an OS binary tree.
+    def _under_critical_tree(self, norm: str) -> bool:
+        """True when `norm` falls inside an OS binary tree (no exemptions).
 
-        Files inside explicitly cleanable sub-trees (LogFiles,
-        spool PRINTERS, winevt Logs) are exempt; folder targets are
-        never exempt - the folders themselves must survive.
+        Folder targets never get the cleanable file sub-tree exemptions
+        (LogFiles, spool PRINTERS, winevt Logs) - the folders themselves
+        must survive; file targets get them in `_dir_file_verdict`.
 
         Args:
             norm (str): Normalized path to check.
-            is_dir (bool): True for folder targets (no exemptions apply).
 
         Returns:
             bool: True when the target is inside a critical tree.
         """
         canon = _canon(norm)
-        for tree in self._critical_tree_roots():
-            if canon.startswith(tree + "\\"):
-                rel = canon[len(tree) + 1:]
-                exempt = (not is_dir
-                          and rel.startswith(_TREE_FILE_EXEMPT_PREFIXES))
-                return not exempt
-        return False
-
-    def _is_critical_file_target(self, norm: str) -> bool:
-        """Lote D5 gate for FILE targets (string checks only, no syscalls).
-
-        Refuses: deny-listed basenames anywhere, loose files directly
-        under the Windows directory, and files inside the OS binary
-        trees (except the whitelisted cleanable sub-trees).
-
-        Args:
-            norm (str): Normalized path (from _norm()).
-
-        Returns:
-            bool: True when this file must never be deleted.
-        """
-        parent, name = self._deny_parts(norm)
-        if name in _CRITICAL_FILE_NAMES:
-            return True
-        self._critical_tree_roots()  # ensures self._windows_dir is set
-        if parent and parent == self._windows_dir:
-            # Loose files directly under C:\Windows are OS-owned
-            # (explorer.exe, win.ini, ...): never cleaning targets.
-            return True
-        return self._under_critical_tree(norm, is_dir=False)
+        return any(canon.startswith(tree + "\\")
+                   for tree in self._critical_tree_roots())
 
     def _is_critical_folder_target(self, norm: str) -> bool:
         """Lote D5 gate for FOLDER targets.
@@ -572,7 +543,7 @@ class SafetyGuard:
         self._critical_tree_roots()
         if parent and parent == self._windows_dir:
             return True
-        return self._under_critical_tree(norm, is_dir=True)
+        return self._under_critical_tree(norm)
 
     # ------------------------------------------------------------ policy
 

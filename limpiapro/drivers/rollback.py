@@ -20,7 +20,6 @@ from .models import RollbackOutcome
 _DIGCF_PRESENT = 0x2
 _DIGCF_ALLCLASSES = 0x4
 _SPDRP_HARDWAREID = 0x1
-_ERROR_NO_MORE_ITEMS = 259
 
 
 class _GUID(ctypes.Structure):

@@ -190,6 +190,23 @@ class TestD6AuditBatching:
         a.log_operation(operation="preview", category="c")
         assert len(_records(a._log_path)) == 1
 
+    def test_flush_checkpoints_without_leaving_the_batch(self, tmp_path):
+        """flush() is the documented durability checkpoint of batched()."""
+        a = _fresh_audit(tmp_path)
+        with a.batched():
+            a.log_operation(operation="cleanup", category="c", path="/t/f0")
+            assert not a._log_path.exists()  # still buffered
+            a.flush()
+            assert len(_records(a._log_path)) == 1
+            a.log_operation(operation="cleanup", category="c", path="/t/f1")
+            assert len(_records(a._log_path)) == 1  # buffered again
+        assert len(_records(a._log_path)) == 2
+
+    def test_flush_is_a_noop_outside_a_batch(self, tmp_path):
+        a = _fresh_audit(tmp_path)
+        a.flush()  # nothing buffered: must not raise or create the file
+        assert not a._log_path.exists()
+
     def test_batched_output_is_valid_jsonl(self, tmp_path):
         a = _fresh_audit(tmp_path)
         with a.batched():

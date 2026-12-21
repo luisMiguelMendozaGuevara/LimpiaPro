@@ -370,8 +370,25 @@ def test_rule_root_behind_a_junction_is_skipped(tmp_path):
 
 
 def test_gate_fast_path_matches_the_reference_rules(tmp_path):
-    """The per-directory verdict cache must answer exactly like the
-    reference (uncached) rule check for every corner the D5 gate covers."""
+    """The per-directory verdict cache must answer exactly like the plain
+    (uncached) rule: deny-list basename, loose Windows-dir child, or inside
+    an OS binary tree unless the whitelisted sub-tree exemption applies."""
+    from limpiapro import safety as safety_mod
+
+    def reference_refused(guard, path):
+        canon = safety_mod._canon(path)
+        name = canon.rsplit("\\", 1)[-1]
+        if name in safety_mod._CRITICAL_FILE_NAMES:
+            return True
+        parent = canon.rsplit("\\", 1)[0] if "\\" in canon else ""
+        if parent and parent == guard._windows_dir:
+            return True
+        for tree in guard._critical_tree_roots():
+            if canon.startswith(tree + "\\"):
+                rel = canon[len(tree) + 1:]
+                return not rel.startswith(safety_mod._TREE_FILE_EXEMPT_PREFIXES)
+        return False
+
     guard = safety_guard()
     windows = guard._critical_tree_roots()  # ensures _windows_dir is set
     win_dir = guard._windows_dir
@@ -390,8 +407,8 @@ def test_gate_fast_path_matches_the_reference_rules(tmp_path):
     ]
     for path in cases:
         got = guard.is_safe_delete_target(path, is_dir=False)
-        reference = not guard._is_critical_file_target(guard._norm(path))
-        assert got is reference, f"{path}: fast={got} reference={reference}"
+        expected = not reference_refused(guard, path)
+        assert got is expected, f"{path}: fast={got} reference={expected}"
 
 
 def test_reset_memo_drops_the_parent_cache(monkeypatch):

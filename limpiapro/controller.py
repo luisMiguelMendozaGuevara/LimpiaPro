@@ -25,13 +25,14 @@ can be exercised synchronously in tests without a QApplication."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 
 from PySide6.QtCore import QObject, QThread, Signal
 
 from . import APP_VERSION
 from .categories import build_categories
+from .contracts import CacheStore, CleanCategoryProtocol
 from .i18n import t
 from .paths import get_cache_file
 from .recycle import empty_recycle_bin, recycle_bin_size
@@ -319,7 +320,8 @@ class LimpiaProController(QObject):
     operation_error = Signal(str)
     busy_changed = Signal(bool)
 
-    def __init__(self, categories=None, cache_service=None,
+    def __init__(self, categories: Iterable[CleanCategoryProtocol] | None = None,
+                 cache_service: CacheStore | None = None,
                  parent: QObject | None = None,
                  defer_winapp: bool = False):
         """Initialize the controller.
@@ -333,9 +335,10 @@ class LimpiaProController(QObject):
                 after the first paint via load_winapp_rules, E2.1).
         """
         super().__init__(parent)
-        self.categories = list(categories) if categories is not None \
-            else build_categories(load_winapp=not defer_winapp)
-        self.cache_service = cache_service or CacheService(
+        self.categories: Sequence[CleanCategoryProtocol] = (
+            list(categories) if categories is not None
+            else build_categories(load_winapp=not defer_winapp))
+        self.cache_service: CacheStore = cache_service or CacheService(
             get_cache_file(), CACHE_SCHEMA, APP_VERSION)
         self._cancel_requested = False
         self._busy = False

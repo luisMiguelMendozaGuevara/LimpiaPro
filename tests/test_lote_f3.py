@@ -34,9 +34,10 @@ def _rule_category(tmp_path, exclude_tmp=False):
 def test_iter_root_targets_matches_and_excludes(tmp_path):
     cat, rule, kept = _rule_category(tmp_path)
     root = rule.root
-    got = list(cat._iter_root_targets(rule, root))
+    group = (root, bool(rule.recurse), [rule])
+    got = list(cat._iter_group_targets(group))
     assert len(got) == 1
-    path, entry = got[0]
+    _rule, path, entry = got[0]
     assert path == str(kept) and entry is not None
     assert entry.stat().st_size == 4
 

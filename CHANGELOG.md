@@ -5,6 +5,33 @@ Todos los cambios notables de este proyecto se documentarán en este archivo.
 El formato está basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
+## [2.13.2] - 2026-12-20
+
+### Changed
+- **`contracts.py` deja de ser codigo muerto**: `CacheStore` y
+  `CleanCategoryProtocol` se usan ahora en las anotaciones del controller
+  (`cache_service: CacheStore`, `categories: Sequence[CleanCategoryProtocol]`)
+  y los valida Pyright; `CacheStore.is_fresh` se ajusta a la firma real de
+  `CacheService`.
+- **README al dia**: PySide6 (no CustomTkinter), paginas actuales (Arranque,
+  Controladores, Ajustes), instalador/portable, modo papelera, ubicacion real
+  del log y limitaciones actuales.
+- `PROGRESS_MAX` se usa de verdad en la barra de progreso (ventana y pagina de
+  limpieza) en vez de repetir el literal 1000.
+
+### Removed (codigo muerto, segunda pasada)
+- `CleanCategory._iter_root_targets` (solo lo usaban tests; ahora usan
+  `_iter_group_targets`), `SafetyGuard._is_critical_file_target` (la referencia
+  de la politica D5 vive en el test de paridad), la rama `is_dir=False` de
+  `_under_critical_tree` (sin llamadores) y `drivers/rollback._ERROR_NO_MORE_ITEMS`.
+
+### Testing
+- Nuevo `tests/test_dead_code_scan.py`: escanea `limpiapro/` con AST y falla si
+  alguna funcion, clase o metodo no tiene ninguna referencia (codigo, tests,
+  scripts de entrada o cadenas tipo `getattr(page, "on_show")`); allowlist solo
+  para overrides de Qt y el entry point.
+- Tests nuevos de `AuditLogger.flush()` (checkpoint de durabilidad de `batched()`).
+
 ## [2.13.1] - 2026-12-20
 
 ### Performance

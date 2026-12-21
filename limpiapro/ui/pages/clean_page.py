@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 from ...i18n import t
 from ...utils import format_size
 from .. import icons
+from ..constants import PROGRESS_MAX
 from ..layouts import FlowLayout
 
 
@@ -172,7 +173,7 @@ class CleanPage(QWidget):
         self.total_lbl.setObjectName("totalText")
         footer.addWidget(self.total_lbl)
         self.progress = QProgressBar()
-        self.progress.setRange(0, 1000)
+        self.progress.setRange(0, PROGRESS_MAX)
         self.progress.setValue(0)
         self.progress.setTextVisible(False)
         footer.addWidget(self.progress, 1)

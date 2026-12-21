@@ -476,10 +476,10 @@ class MainWindow(QMainWindow):
         bar = self.pages_clean.progress
         if value:
             bar.setRange(0, 0) if mode == "indeterminate" \
-                else bar.setRange(0, 1000)
+                else bar.setRange(0, constants.PROGRESS_MAX)
         else:
-            bar.setRange(0, 1000)
-            bar.setValue(1000)
+            bar.setRange(0, constants.PROGRESS_MAX)
+            bar.setValue(constants.PROGRESS_MAX)
         for page in self._pages.values():
             handler = getattr(page, "on_busy", None)
             if handler is not None:
@@ -617,12 +617,14 @@ class MainWindow(QMainWindow):
 
     def _on_analysis_progress(self, label: str, frac: float) -> None:
         self.set_status(f"{t('status.analyzing')} {label} ...")
-        self.pages_clean.progress.setRange(0, 1000)
-        self.pages_clean.progress.setValue(int(max(0.0, min(frac, 1.0)) * 1000))
+        self.pages_clean.progress.setRange(0, constants.PROGRESS_MAX)
+        self.pages_clean.progress.setValue(
+            int(max(0.0, min(frac, 1.0)) * constants.PROGRESS_MAX))
 
     def _on_clean_progress(self, frac: float) -> None:
-        self.pages_clean.progress.setRange(0, 1000)
-        self.pages_clean.progress.setValue(int(max(0.0, min(frac, 1.0)) * 1000))
+        self.pages_clean.progress.setRange(0, constants.PROGRESS_MAX)
+        self.pages_clean.progress.setValue(
+            int(max(0.0, min(frac, 1.0)) * constants.PROGRESS_MAX))
 
     def _on_clean_log(self, msg: str) -> None:
         if msg.startswith("cleaning:"):
