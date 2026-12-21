@@ -5,6 +5,54 @@ Todos los cambios notables de este proyecto se documentarán en este archivo.
 El formato está basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
+## [2.13.0] - 2026-12-20
+
+### Security
+- **Borrado estricto con enlaces (reparse points)**: si la ruta de un objetivo
+  pasa por un junction o symlink, ya no se borra nunca (fichero o carpeta),
+  apunte donde apunte. Antes solo se rechazaba si el destino resolvia en zona
+  protegida o arbol critico, asi que un junction a una carpeta normal (p. ej.
+  `%TEMP%\link` -> `D:\Proyectos`) permitia borrar archivos reales ahi. El
+  enlace suelto se sigue pudiendo borrar como enlace (nunca su destino).
+  El analisis tampoco mide ni lista raices/ubicaciones que cruzen un enlace.
+  Nota: si has movido `Documents` o `%TEMP%` a otro disco con `mklink /J`,
+  esa zona deja de verse como limpiable (precio de la politica estricta).
+- **Herramientas de Windows por ruta absoluta**: `pnputil`, `shutdown`,
+  `tasklist`, `taskkill` y `schtasks` se lanzan desde
+  `%SystemRoot%\System32\...` en vez de por nombre; Windows busca el nombre
+  en el directorio de la app y el actual antes que en System32, asi que un exe
+  plantado al lado del portable se ejecutaria como administrador.
+- **Memo de junctions por operacion**: `SafetyGuard.reset_memo()` limpia las
+  caches de cadena de padres al empezar cada scan/preview/limpieza, para no
+  reutilizar una cadena “limpia” si el sistema de archivos cambio.
+- **Tope para winapp2.ini**: un .ini de mas de 16 MiB se rechaza (con registro
+  en el log) en vez de cargarse entero en memoria.
+- **CI**: paso `pip-audit -r requirements.txt --strict` en el job de lint
+  (pin exacto `pip-audit==2.10.1` en requirements-dev.txt).
+
+### Fixed
+- **Symlinks a directorio dentro de un arbol**: se eliminan con `_remove_link`
+  (solo el enlace) en vez de fallar con `os.remove` y dejar la carpeta sin
+  borrar.
+- **`_parallel_map(workers=1)`** procesaba solo el primer elemento; ahora
+  recorre todos sin crear pool.
+
+### Performance
+- **Puerta de borrado ~7x mas rapida por archivo**: veredicto cacheado por
+  directorio padre (LRU) y una sola normalizacion por fichero, sin `dirname`
+  ni `realpath` por archivo. Banco controlado: 42.2 -> 5.7 us/llamada.
+- **Recorrido winapp2 en paralelo** para preview/snapshot/limpieza (antes
+  secuencial) y comprobacion de junction desde el `DirEntry` cacheado (sin un
+  `lstat` por directorio), mas mascara `*` sin regex ni `any()` de un elemento.
+  Banco controlado (6000 ficheros, 200 reglas): `list_files` 433 -> 221 ms,
+  `scan` 415 -> 245 ms. En la maquina real (14610 objetivos): 6.08 -> 5.05 s.
+- **Duplicados**: snapshot `(size, mtime_ns)` del mismo stat del recorrido
+  (un `os.stat` menos por candidato) y sin blake2b descartado.
+- **Arranque**: el tema se aplica antes de construir la UI (un solo pase de
+  QSS y de iconos), `apply_theme` no re-aplica QSS si el tema no cambio,
+  `icons.nav()` cachea el icono combinado y el arranque registra tiempos por
+  fase (tema, UI, wiring, mica, pagina).
+
 ## [2.12.1] - 2026-12-21
 
 ### Fixed
