@@ -112,18 +112,20 @@ def _force_foreground(window) -> None:
 
 def main() -> None:
     """PySide6 application entry point.
-    
-    This is the main function called when the application is launched with
-    the --qt flag. It handles:
-    - Command-line flags (--version, --smoke-test)
+
+    The main function called from limpiador.py. It handles:
+    - Command-line flags (--version, --smoke-test, --drivers-scan,
+      --screenshot)
     - UAC elevation (if not admin)
     - QApplication initialization
     - Theme application
     - Main window creation and display
-    
+
     Notes:
         - --version: Prints version and exits.
-        - --smoke-test: Builds the application graph without a window (for CI/CD).
+        - --smoke-test: Builds the application graph without a window (CI/CD).
+        - --drivers-scan: Prints the Windows Update driver count (diagnostics).
+        - --screenshot FILE: Renders the real window offscreen to a PNG.
         - Error logging: All startup steps are logged to limpiapro_error.log.
         - sys.exit(): Uses app.exec() return code for proper exit status.
     """

@@ -77,33 +77,39 @@ def fill_tree(tree, specs, chunk: int = TREE_CHUNK):
     def _flush():
         nonlocal idx
         end = min(idx + chunk, total)
-        for i in range(idx, end):
-            entry = specs[i]
-            if len(entry) == 3:
-                text, values, kw = entry
-                parent_key = ""
-            else:
-                parent_key, text, values, kw = entry
-            item = QTreeWidgetItem([text, *list(values)])
-            if kw.get("index") is not None:
-                item.setData(0, Qt.UserRole, kw["index"])
-            elif kw.get("path") is not None:
-                item.setData(0, Qt.UserRole, kw["path"])
-            fg = kw.get("fg")
-            if fg:
-                item.setForeground(0, QBrush(QColor(fg)))
-            icon = kw.get("icon")
-            if icon is not None:
-                item.setIcon(0, icon)
-            key = kw.get("key")
-            if parent_key:
-                parent = parents.get(parent_key)
-                if parent is not None:
-                    parent.addChild(item)
-            else:
-                tree.addTopLevelItem(item)
-            if key is not None:
-                parents[key] = item
+        try:
+            for i in range(idx, end):
+                entry = specs[i]
+                if len(entry) == 3:
+                    text, values, kw = entry
+                    parent_key = ""
+                else:
+                    parent_key, text, values, kw = entry
+                item = QTreeWidgetItem([text, *list(values)])
+                if kw.get("index") is not None:
+                    item.setData(0, Qt.UserRole, kw["index"])
+                elif kw.get("path") is not None:
+                    item.setData(0, Qt.UserRole, kw["path"])
+                fg = kw.get("fg")
+                if fg:
+                    item.setForeground(0, QBrush(QColor(fg)))
+                icon = kw.get("icon")
+                if icon is not None:
+                    item.setIcon(0, icon)
+                key = kw.get("key")
+                if parent_key:
+                    parent = parents.get(parent_key)
+                    if parent is not None:
+                        parent.addChild(item)
+                else:
+                    tree.addTopLevelItem(item)
+                if key is not None:
+                    parents[key] = item
+        except RuntimeError:
+            # The tree (or its window) was destroyed while a batch timer was
+            # still pending (e.g. the language rebuild closes the old window).
+            # Stop quietly instead of raising from a Qt timer callback.
+            return
         idx = end
         if idx < total:
             from PySide6.QtCore import QTimer

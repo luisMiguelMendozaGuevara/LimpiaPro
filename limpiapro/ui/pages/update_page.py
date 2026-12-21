@@ -32,7 +32,7 @@ from PySide6.QtWidgets import (
 
 from ... import APP_NAME
 from ...i18n import t
-from ...utils import _folder_size, format_size
+from ...utils import _folder_size, format_size, system32_exe
 from .. import constants, icons
 from ..workers import run_async
 
@@ -161,16 +161,15 @@ class UpdatePage(QWidget):
         """Run DISM with a 30-minute timeout and return its output.
 
         Note:
-            The nosec B603 comment is required because Bandit flags
-            subprocess.run with variable arguments. However, the binary
-            is fixed ("dism") and the arguments are controlled by the
-            application, so there is no injection risk.
+            The binary is resolved to its absolute System32 path
+            (system32_exe) and the arguments are a literal list controlled by
+            the application, never a shell string: no injection or
+            search-order hijack is possible.
         """
         try:
-            # dism is a fixed System32 binary reached through PATH (hence
-            # B607); arguments are a literal list, never a shell string.
-            result = subprocess.run(  # nosec B603, B607
-                ["dism", "/online", "/cleanup-image", *args],
+            result = subprocess.run(  # nosec B603 - arg list, no shell
+                [system32_exe("dism.exe"), "/online", "/cleanup-image",
+                 *args],
                 capture_output=True, text=True, encoding="utf-8",
                 errors="replace", timeout=constants.DISM_TIMEOUT_S,
                 creationflags=subprocess.CREATE_NO_WINDOW)

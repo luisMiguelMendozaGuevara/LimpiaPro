@@ -5,6 +5,27 @@ Todos los cambios notables de este proyecto se documentarán en este archivo.
 El formato está basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
+## [2.13.6] - 2026-12-20
+
+### Fixed
+- **DISM por ruta absoluta**: la pagina de Windows Update lanzaba `dism` por
+  nombre (se escapo del endurecimiento de 2.13.0); ahora usa
+  `system32_exe("dism.exe")` como el resto de herramientas del sistema.
+- **`fill_tree` tolera un arbol destruido durante el relleno por lotes**: si
+  la ventana se cierra o se reconstruye (cambio de idioma) con un lote de
+  `QTimer` pendiente, `_flush` sale sin lanzar `RuntimeError` desde el slot.
+- Docstring de `app_qt.main` actualizada (sin `--qt`, con `--drivers-scan` y
+  `--screenshot`).
+
+### Testing (cobertura 79 % -> 80 %, +12 tests)
+- `test_update_page.py`: comando DISM (ruta System32 absoluta, argumentos,
+  timeout, CREATE_NO_WINDOW), error del comando devuelto como texto,
+  `analyze` mide una sola vez, bloqueo cuando la app esta ocupada,
+  confirmacion de `clean` y textos de medida.
+- `test_tree_helpers.py`: `make_tree`, `fill_tree` por lotes con hijos y
+  metadatos (fg/icon/open/key/index/path), limpieza con lista vacia y
+  `selected_one`/`selected_many` con payloads validos e invalidos.
+
 ## [2.13.5] - 2026-12-20
 
 ### Testing (cobertura 77 % -> 79 %, +17 tests)
