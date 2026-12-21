@@ -5,6 +5,31 @@ Todos los cambios notables de este proyecto se documentarán en este archivo.
 El formato está basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
+## [2.13.4] - 2026-12-20
+
+### Testing (cobertura 74 % -> 77 %, +39 tests)
+- `test_recycle.py`: tamano de la papelera via shell API, fallback recorriendo
+  todas las unidades, `empty_recycle_bin` (exito / fallo / excepcion).
+- `test_drivers_safety.py`: `on_ac_power`, `free_bytes`, `pending_reboot`
+  (winreg falso), `is_online`, `check_blockers` y `create_restore_point`
+  (exito, rechazo, falta srclient.dll).
+- `test_drivers_rollback.py`: `_hardware_ids`, `find_device` (encontrado /
+  no encontrado / id vacio) y `rollback_driver` (exito, error win32, not_found).
+- `test_startup_entries.py`: entradas de la carpeta de inicio, emparejamiento
+  `.disabled`, `set_startup` archivo/registro y sus errores.
+- `test_uninstall_registry.py`: `get_installed_apps` (dedupe/orden) y
+  `find_leftovers` (carpetas + registro, namespaces protegidos,
+  InstallLocation solo si ya no esta registrada).
+- `test_tasks.py`: `get_task_states` (consulta verbosa) y `set_task_enabled`.
+
+### Fixed (calidad)
+- `uninstall.get_installed_apps` y `find_leftovers` abren las claves de
+  registro con `with` (antes `CloseKey` manual: una excepcion intermedia
+  dejaba el handle abierto).
+- Ejemplo falso en el docstring de `matches_leftover` corregido.
+- `tools/README.md` al dia con los bancos actuales; `do_release.bat` sin
+  version fija (decia v2.4).
+
 ## [2.13.3] - 2026-12-20
 
 ### Performance

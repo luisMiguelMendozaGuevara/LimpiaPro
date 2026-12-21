@@ -1,9 +1,9 @@
 @echo off
 setlocal EnableDelayedExpansion
-title LimpiaPro v2.4 - Release Tool
+title LimpiaPro - Release Tool
 
 echo ============================================================
-echo   LimpiaPro v2.4 - Release Tool
+echo   LimpiaPro - Release Tool
 echo   %date% %time%
 echo ============================================================
 echo.

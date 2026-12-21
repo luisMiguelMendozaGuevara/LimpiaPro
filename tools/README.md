@@ -112,13 +112,25 @@ with open('analisis.json') as f:
 "
 ```
 
-## Próximas herramientas
+## Bancos de rendimiento
 
-En futuras versiones se añadirán:
+- **`benchmark.py [--quick]`** — medida general: parseo de winapp2.ini,
+  analisis completo, `list_files`, borrado sintetico y coste de la puerta de
+  seguridad por objetivo.
+- **`bench_safety_gate.py [--dirs N] [--files N]`** — coste de
+  `is_safe_delete_target` sobre un arbol sintetico (mismo arbol siempre, A/B
+  entre revisiones tomando el mejor pase).
+- **`bench_scan_walk.py [--dirs N] [--files N]`** — recorrido de categoria
+  con reglas (`list_files` y `scan`) sobre arbol sintetico controlado.
+- **`bench_excludekey.py`, `bench_baseline_lote_e.py`** — medidas historicas
+  del Lote E (referencia; `bench_baseline_lote_e.py` apunta a rutas del
+  contenedor Linux donde se hizo).
+- **`junction_probe.py`** — sonda manual de como trata `os.walk` un junction.
 
-- **benchmark.py** - Mide el rendimiento de operaciones de escaneo y limpieza
-- **validate_rules.py** - Valida la sintaxis de archivos winapp2.ini personalizados
-- **export_report.py** - Genera reportes PDF/HTML completos del estado del sistema
+## Otras herramientas
+
+- `check_git.bat` / `check_gh.bat` — comprobaciones rapidas de git/gh en Windows.
+- `do_release.bat` — lanzador de `upload_release.py` (sin version fija).
 
 ## Documentación relacionada
 

@@ -89,42 +89,42 @@ def get_installed_apps():
     seen = set()
     for hive, base in roots:
         try:
-            key = winreg.OpenKey(hive, base)
+            with winreg.OpenKey(hive, base) as key:
+                for i in range(winreg.QueryInfoKey(key)[0]):
+                    try:
+                        sub = winreg.EnumKey(key, i)
+                        with winreg.OpenKey(key, sub) as skey:
+                            def _get(name):
+                                try:
+                                    val, _ = winreg.QueryValueEx(skey, name)
+                                    return val
+                                except OSError:
+                                    return ""
+                            display = _get("DisplayName")
+                            if not display:
+                                continue
+                            est = _get("EstimatedSize")
+                            size_kb = 0
+                            if est:
+                                with contextlib.suppress(TypeError, ValueError):
+                                    size_kb = int(est)
+                            entry = {
+                                "name": str(display).strip(),
+                                "publisher": str(_get("DisplayPublisher") or "").strip(),
+                                "uninstall": str(_get("UninstallString") or "").strip(),
+                                "location": str(_get("InstallLocation") or "").strip(),
+                                "size_kb": size_kb,
+                            }
+                            keyid = (entry["name"].lower(),
+                                     entry["uninstall"].lower())
+                            if keyid in seen:
+                                continue
+                            seen.add(keyid)
+                            apps.append(entry)
+                    except OSError:
+                        continue
         except OSError:
             continue
-        for i in range(winreg.QueryInfoKey(key)[0]):
-            try:
-                sub = winreg.EnumKey(key, i)
-                with winreg.OpenKey(key, sub) as skey:
-                    def _get(name):
-                        try:
-                            val, _ = winreg.QueryValueEx(skey, name)
-                            return val
-                        except OSError:
-                            return ""
-                    display = _get("DisplayName")
-                    if not display:
-                        continue
-                    est = _get("EstimatedSize")
-                    size_kb = 0
-                    if est:
-                        with contextlib.suppress(TypeError, ValueError):
-                            size_kb = int(est)
-                    entry = {
-                        "name": str(display).strip(),
-                        "publisher": str(_get("DisplayPublisher") or "").strip(),
-                        "uninstall": str(_get("UninstallString") or "").strip(),
-                        "location": str(_get("InstallLocation") or "").strip(),
-                        "size_kb": size_kb,
-                    }
-                    keyid = (entry["name"].lower(), entry["uninstall"].lower())
-                    if keyid in seen:
-                        continue
-                    seen.add(keyid)
-                    apps.append(entry)
-            except OSError:
-                continue
-        winreg.CloseKey(key)
     apps.sort(key=lambda a: a["name"].lower())
     return apps
 
@@ -482,8 +482,8 @@ def matches_leftover(name, text):
         2. Token match: ALL words of 3+ characters from name appear in text
         
     Example:
-        >>> matches_leftover("My Application", "MyApp")
-        True  # "my" and "application" both appear in "myapp"
+        >>> matches_leftover("My Application", "My Application (x86)")
+        True  # the only 3+ char token ("application") appears in the text
         >>> matches_leftover("My Application", "Other")
         False  # No token match
     """
@@ -569,17 +569,18 @@ def find_leftovers(name, location=""):
     ]
     for hive, base in bases:
         try:
-            key = winreg.OpenKey(hive, base)
+            with winreg.OpenKey(hive, base) as key:
+                for i in range(winreg.QueryInfoKey(key)[0]):
+                    try:
+                        sub = winreg.EnumKey(key, i)
+                    except OSError:
+                        break
+                    if _norm(sub) in _PROTECTED_KEY_NAMES:
+                        continue
+                    if matches_leftover(name, sub):
+                        leftovers.append(
+                            ("registry",
+                             f"{_hive_name(hive)}\\{base}\\{sub}"))
         except OSError:
             continue
-        for i in range(winreg.QueryInfoKey(key)[0]):
-            try:
-                sub = winreg.EnumKey(key, i)
-            except OSError:
-                break
-            if _norm(sub) in _PROTECTED_KEY_NAMES:
-                continue
-            if matches_leftover(name, sub):
-                leftovers.append(("registry", f"{_hive_name(hive)}\\{base}\\{sub}"))
-        winreg.CloseKey(key)
     return leftovers
