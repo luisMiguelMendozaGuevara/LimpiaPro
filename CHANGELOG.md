@@ -5,6 +5,154 @@ Todos los cambios notables de este proyecto se documentarán en este archivo.
 El formato está basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
+## [2.12.0] - 2026-12-20
+
+### Added
+
+#### Actualizador de drivers (Windows Update)
+- **Deteccion (F1)**: pagina nueva que consulta Windows Update (WUAPI via
+  `comtypes`, interfaz `IWindowsDriverUpdate`) y lista las actualizaciones de
+  controlador disponibles. Firmware/BIOS se excluye siempre; las clases de
+  riesgo (GPU, red, chipset, almacenamiento, USB) se marcan con aviso.
+- **Instalacion (F2)**: seleccion manual (nada marcado por defecto), preflight
+  obligatorio (admin, bateria, disco, reinicio pendiente, conexion) y red de
+  seguridad antes de tocar nada: punto de restauracion con
+  `SRSetRestorePointW` (sin el limite de 24 h de `Checkpoint-Computer`) y
+  exportacion de los drivers actuales con `pnputil /export-driver`. Instala de
+  uno en uno y nunca reinicia sola (pregunta).
+- **Rollback (F3)**: `newdev.DiRollbackDriver` por dispositivo (localizado por
+  hardware ID via SetupAPI) sobre los drivers instalados con LimpiaPro.
+- **Historial persistente** (`limpiapro/drivers/history.py`): los drivers
+  instalados se guardan en `%LOCALAPPDATA%\LimpiaPro\driver_installs.json`, asi
+  que siguen siendo revertibles tras reiniciar la app y aunque Windows Update
+  ya no los ofrezca en el scan.
+
+### Fixed
+- **Bytes liberados exactos**: `_delete_measured` acredita el tamano solo
+  despues de borrar; un fichero bloqueado ya no se cuenta como espacio
+  liberado y un borrado parcial informa de los bytes que si se fueron.
+- **Errores de borrado sin duplicar**: la carpeta raiz de un target ya no se
+  rmdiriza dos veces (se duplicaban los `DeleteError` en el audit).
+- **Progreso de limpieza**: el acumulado se calcula con los tamanos previos a
+  la limpieza; la barra deja de quedarse corta al pasar de la primera
+  categoria.
+- **Papelera de todas las unidades**: `_logical_drives` leia el buffer con
+  `.value` (se cortaba en el primer NUL) y solo veia `C:`.
+- **Reglas winapp2 con flags**: los campos de opciones se leen todos
+  (`RECURSE`, `REMOVESELF` combinables) y una flag desconocida como
+  `RemoveEmptyFoldersOnly` descarta la regla en vez de convertirse en mascara.
+- **Drivers**: la instalacion comprueba el resultado de la descarga antes de
+  instalar; el scan bloquea la pagina mientras corre; el boton Cancelar solo
+  aparece cuando puede hacer algo.
+- **UI**: el subtitulo de la pagina de drivers y el estado de los instalados
+  ya describen deteccion + instalacion + rollback.
+
+### Changed
+- `AGENTS.md` describe la estructura real (solo PySide6, paquete `i18n/`,
+  subsistema `drivers/`) y desaparece el residuo de la UI antigua.
+- `ruff check .` queda limpio tambien fuera de `limpiapro/` y `tests/`.
+
+## [2.11.3] - 2026-09-20
+
+### Fixed
+- **Ya no se borran los accesos directos anclados**: se elimino esa categoria y
+  el arbol `Recent` entero queda protegido frente a cualquier categoria o regla
+  winapp2; el analisis ya no muestra archivos que la capa de seguridad rechaza.
+
+### Changed
+- Los binarios incluyen recurso de version (CompanyName/FileVersion), se
+  recortan componentes de Qt que una app de escritorio no carga y la release
+  puede firmarse si hay certificado.
+
+## [2.11.2] - 2026-09-20
+
+### Fixed
+- La ventana se abre en primer plano (se eleva y activa al mostrarse).
+- El analisis arranca solo al abrir: si la cache de disco es reciente y
+  describe las categorias, se usa tal cual en vez de reescanear.
+
+## [2.11.1] - 2026-09-19
+
+### Added
+- El instalador detecta la version instalada y permite elegir otra carpeta
+  (limpiando la instalacion anterior).
+- Si LimpiaPro esta abierto durante la instalacion o desinstalacion, el
+  asistente pide cerrarlo.
+
+## [2.11] - 2026-09-19
+
+### Added
+- **Instalador para Windows** (`LimpiaProSetup.exe`): per-user, sin pedir
+  administrador, con entrada en "Aplicaciones instaladas", actualizacion en el
+  mismo sitio, acceso directo opcional e instalacion silenciosa.
+- Los datos del usuario se conservan al desinstalar.
+
+## [2.10.4] - 2026-09-19
+
+### Changed
+- El menu lateral queda solo para navegar: el tema (Oscuro/Claro/Sistema) se
+  elige en Ajustes y se aplica al instante.
+
+## [2.10.3] - 2026-09-19
+
+### Changed
+- **El idioma cambia al instante**: la ventana se reconstruye al cambiar entre
+  Espanol e Ingles, sin reiniciar.
+
+## [2.10.2] - 2026-09-19
+
+### Fixed
+- La opcion de idioma guardada se aplica antes de construir ningun texto
+  (en el primer arranque la ventana ignoraba el ajuste).
+
+## [2.10.1] - 2026-09-19
+
+### Fixed
+- **Los tamanos no aparecian**: la cache de tests ya no contamina los datos del
+  usuario (`LIMPIAPRO_DATA_DIR`) y una cache reciente que no describe las
+  categorias actuales obliga a re-analizar en vez de mostrar la pantalla vacia.
+
+### Changed
+- La suite crece a 293 tests y el CI ejecuta lint (Ruff, Pyright, Bandit) y
+  tests en Python 3.10 a 3.14.
+
+## [2.10] - 2026-09-17
+
+### Added
+- **Pagina de Ajustes**: apariencia (tema), idioma (auto/es/en),
+  comportamiento (analizar al iniciar, confirmar antes de limpiar, mover a la
+  papelera) y ubicaciones (datos, logs, cache).
+- La barra de limpieza se reorganiza en dos grupos visuales y la casilla de
+  papelera se mueve a Ajustes.
+
+### Fixed
+- Los tamanos por categoria y el total se muestran siempre.
+- La categoria winapp2 mide de verdad (antes se pintaba como "limpio").
+
+## [2.9.1] - 2026-09-17
+
+### Documentation
+- Guia para cuando Windows avisa de que el exe descargado "esta danado": usar
+  el zip y verificar con `SHA256SUMS.txt`.
+
+### Fixed
+- Cargar reglas winapp2 desde la pagina de limpieza vuelve a funcionar y la
+  descripcion de la categoria se traduce.
+- Las ubicaciones de Windows usan `%SystemRoot%` en vez de `C:\Windows` fijo.
+
+## [2.9] - 2026-09-17
+
+### Fixed
+- **Nunca se atraviesan enlaces al limpiar**: una ubicacion que es junction o
+  symlink se elimina como enlace, sin tocar el contenido de su destino.
+- **Cargar reglas winapp2**: la senal `winapp_loaded` se declaraba sin el
+  argumento que el emisor enviaba, asi que la carga fallaba.
+
+### Changed
+- **CI reparado**: workflow con encoding limpio, lint con dependencias de
+  runtime para Pyright, actions actualizadas a Node 24, tests compatibles con
+  Python 3.10 y `pyyaml` como dependencia de desarrollo.
+
 ## [2.8] - 2026-09-03
 
 ### Added

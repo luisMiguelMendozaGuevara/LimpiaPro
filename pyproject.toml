@@ -1,6 +1,6 @@
 [project]
 name = "limpiapro"
-version = "2.11.3"
+version = "2.12.0"
 description = "CCleaner-style system cleaner"
 requires-python = ">=3.10"
 
