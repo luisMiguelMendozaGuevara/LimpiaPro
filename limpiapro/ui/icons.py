@@ -181,6 +181,7 @@ _ICON_SIZE = 18          # logical px shared by buttons and list rows
 _RENDER_SIZE = 64        # render large once; QIcon scales smoothly
 
 _cache: dict[tuple[str, str], QIcon] = {}
+_nav_cache: dict[str, QIcon] = {}
 _dark = True
 
 
@@ -194,6 +195,7 @@ def set_icon_theme(dark: bool) -> None:
     if _dark != dark:
         _dark = dark
         _cache.clear()
+        _nav_cache.clear()
 
 
 def _role_color(role: str) -> str:
@@ -262,8 +264,13 @@ def nav(name: str) -> QIcon:
         name: Icon name (see NAV_ICONS).
 
     Returns:
-        QIcon: Icon with distinct Normal/Off and Normal/On pixmaps.
+        QIcon: Icon with distinct Normal/Off and Normal/On pixmaps. Cached
+        per (name, palette) so rebuilding or re-theming the sidebar does not
+        re-render the combined icon every time.
     """
+    cached = _nav_cache.get(name)
+    if cached is not None:
+        return cached
     base = icon(name, "text")
     on_key = (name, "__on_white__")
     white = _cache.get(on_key)
@@ -273,6 +280,7 @@ def nav(name: str) -> QIcon:
     combined = QIcon(base.pixmap(_RENDER_SIZE, _RENDER_SIZE))
     combined.addPixmap(white.pixmap(_RENDER_SIZE, _RENDER_SIZE),
                        QIcon.Mode.Normal, QIcon.State.On)
+    _nav_cache[name] = combined
     return combined
 
 

@@ -185,3 +185,77 @@ def test_failed_folder_delete_records_the_root_error_once(tmp_path, monkeypatch)
     root_errors = [e for e in errors if os.path.normcase(e.path) == root]
     # _safe_rmdir records the first rmdir attempt and the post-chmod retry.
     assert len(root_errors) == 2
+
+
+def test_directory_symlink_inside_the_tree_is_removed_as_link(tmp_path):
+    """A dir symlink inside a folder target must not abort the delete.
+
+    Regression: it fell into _remove_file (os.remove fails on a directory
+    symlink), so the link stayed behind and the folder could not be removed.
+    """
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    keep = outside / "keep.txt"
+    keep.write_text("keep", encoding="utf-8")
+    tree = tmp_path / "tree"
+    tree.mkdir()
+    (tree / "a.tmp").write_text("x", encoding="utf-8")
+    link = tree / "dirlink"
+    try:
+        link.symlink_to(outside, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("symbolic links are unavailable")
+
+    category = CleanCategory("tree", "Tree", "", [str(tree)])
+    removed, errors, _freed = category.clean()
+
+    assert removed == 1
+    assert errors == 0
+    assert not tree.exists()
+    assert keep.exists(), "the symlink target must survive"
+
+
+def test_junction_inside_the_tree_is_removed_as_link(tmp_path):
+    """A junction inside a folder target is unlinked, its target untouched
+    (same branch the directory-symlink fix unified, works without symlink
+    privileges)."""
+    if os.name != "nt":
+        pytest.skip("junctions are Windows-only")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    keep = outside / "keep.txt"
+    keep.write_text("keep", encoding="utf-8")
+    holder = tmp_path / "holder"
+    tree = holder / "tree_j"
+    tree.mkdir(parents=True)
+    (tree / "a.tmp").write_text("x", encoding="utf-8")
+    link = tree / "jlink"
+    if not _make_junction(link, outside):
+        pytest.skip("could not create a junction")
+
+    # The location is `holder`: its top-level target is the whole folder
+    # `tree_j`, so the junction is found by the in-tree walk of
+    # _delete_measured (the branch the symlink fix unified).
+    category = CleanCategory("tree", "Tree", "", [str(holder)])
+    removed, errors, _freed = category.clean()
+
+    assert removed == 1
+    assert errors == 0
+    assert not tree.exists()
+    assert keep.exists(), "the junction target must survive"
+
+
+def test_parallel_map_keeps_order_and_failure_semantics():
+    from limpiapro.utils import _parallel_map
+
+    out = _parallel_map(lambda x: x * 2, [3, 1, 2])
+    assert out == [6, 2, 4]
+    # workers=1 is the synchronous path and keeps the same contract.
+    assert _parallel_map(lambda x: x * 2, [3, 1, 2], workers=1) == [6, 2, 4]
+
+    def boom(x):
+        if x == 2:
+            raise RuntimeError("boom")
+        return x
+
+    assert _parallel_map(boom, [1, 2, 3]) == [1, None, 3]

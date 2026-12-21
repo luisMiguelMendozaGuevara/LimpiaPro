@@ -300,6 +300,26 @@ class WinAppRule:
                 for p in self.patterns)
         return self._patterns_re
 
+    def matches_name(self, name: str) -> bool:
+        """True when `name` matches any mask of this rule.
+
+        Fast paths for the scan hot loop (called once per walked file): the
+        DOS "*.*" mask (normalized to "*") matches everything and a single
+        mask avoids the generator/any() overhead of a one-element loop.
+
+        Args:
+            name: File name (no directory part).
+
+        Returns:
+            bool: True when the masks match.
+        """
+        if self.patterns == ("*",):
+            return True
+        res = self.patterns_re
+        if len(res) == 1:
+            return res[0].match(name) is not None
+        return any(rx.match(name) is not None for rx in res)
+
     def is_excluded(self, path: str) -> bool:
         """Check if a path is protected by any ExcludeKey in this rule.
         
@@ -317,6 +337,12 @@ class WinAppRule:
         # one GetFullPathName call per file.
         norm = os.path.normcase(path)
         return any(ex.matches(norm) for ex in self.excludes)
+
+
+# Safety cap for a user-selected winapp2.ini: the bundled file is ~1.8 MB and
+# parse_winapp_rules() reads the whole file into memory. A crafted or simply
+# huge file would be loaded whole; anything above this is refused.
+_MAX_WINAPP_INI_BYTES = 16 * 1024 * 1024
 
 
 def _parse_filekey(val: str, excludes) -> WinAppRule | None:
@@ -639,6 +665,12 @@ def parse_winapp_rules(path: str,
         - Detection: Runs detect_true() for each section's conditions.
     """
     try:
+        size = os.path.getsize(path)
+        if size > _MAX_WINAPP_INI_BYTES:
+            from .utils import _errlog
+            _errlog(f"winapp2.ini refused: {size} bytes exceeds the "
+                    f"{_MAX_WINAPP_INI_BYTES} byte cap")
+            return []
         with open(path, encoding="utf-8-sig", errors="replace") as f:
             text = f.read()
     except OSError:

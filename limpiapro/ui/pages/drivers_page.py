@@ -36,7 +36,7 @@ from ...drivers.rollback import rollback_driver
 from ...drivers.safety import prepare
 from ...drivers.wuapi import install_updates
 from ...i18n import t
-from ...utils import _errlog, format_size
+from ...utils import _errlog, format_size, system32_exe
 from .. import icons
 from ..dialogs import app_confirm, app_info
 from ..empty_state import EmptyState
@@ -446,6 +446,6 @@ class DriversPage(QWidget):
 
     @staticmethod
     def _reboot() -> None:
-        # Arg list, shell=False; shutdown.exe ships with Windows.
-        subprocess.run(["shutdown.exe", "/r", "/t", "0"], check=False,
-                       shell=False)  # nosec B603, B607 - arg list, no shell
+        # Arg list, shell=False; absolute System32 path (no search-order hijack).
+        subprocess.run([system32_exe("shutdown.exe"), "/r", "/t", "0"],
+                       check=False, shell=False)  # nosec B603 - arg list, no shell

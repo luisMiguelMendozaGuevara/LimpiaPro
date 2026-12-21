@@ -41,7 +41,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from . import BLOCK_SIZE
 from .audit_log import audit
-from .utils import _delete_measured, iter_file_sizes
+from .utils import _delete_measured, iter_file_stats
 
 # Lote F2 (P3): hashlib.file_digest (Python 3.11+) runs the chunked
 # read+update loop in C with a bigger buffer — measurably less Python
@@ -199,7 +199,8 @@ class DuplicateScanner:
                 h.update(f.read(DuplicateScanner.PREHASH_SIZE))
             elif _file_digest is not None:
                 # P3: C-level read/update loop; identical BLAKE2b digest
-                # to the manual chunk walk below.
+                # to the manual chunk walk below. Direct call: the hasher
+                # created above used to be discarded.
                 h = _file_digest(f, lambda: hashlib.blake2b(digest_size=16))
             else:
                 while True:
@@ -296,16 +297,14 @@ class DuplicateScanner:
         """
         self.groups = []
         by_size = {}
-        for path, size in iter_file_sizes(self.folder):
+        for path, size, mtime_ns in iter_file_stats(self.folder):
             if self.cancel:
                 return []
             if size >= self.min_size:
                 by_size.setdefault(size, []).append(path)
-                try:
-                    st = os.stat(path)
-                    self.snapshot[path] = (st.st_size, st.st_mtime_ns)
-                except OSError:
-                    self.snapshot[path] = (size, 0)
+                # Snapshot from the SAME DirEntry stat as the measurement
+                # (used to be a second os.stat per candidate file).
+                self.snapshot[path] = (size, mtime_ns)
 
         # One pool reused across all phases and groups.
         with ThreadPoolExecutor(max_workers=self._workers) as pool:

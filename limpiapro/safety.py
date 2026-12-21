@@ -372,6 +372,11 @@ class SafetyGuard:
         # parent dir (normcased) -> True when its chain has no junction.
         # OrderedDict for O(1) LRU eviction at the cap (E3.1).
         self._parent_clean: OrderedDict[str, bool] = OrderedDict()
+        # parent dir (normcased) -> (denied, exemption prefix) verdict for
+        # FILE targets directly under it. Same LRU profile as _parent_clean:
+        # the per-file gate is the hot loop of a winapp2 scan, and this
+        # verdict only depends on the directory.
+        self._dir_verdict: OrderedDict[str, tuple[bool, str]] = OrderedDict()
         # Lote D5: canonical critical trees + windows dir (lazy).
         self._critical_trees: frozenset[str] | None = None
         self._windows_dir: str | None = None
@@ -388,9 +393,21 @@ class SafetyGuard:
         self._exact_roots = None
         self._user_roots = None
         self._parent_clean.clear()
+        self._dir_verdict.clear()
         self._critical_trees = None
         self._windows_dir = None
         _invalidate_shell_state_cache()
+
+    def reset_memo(self) -> None:
+        """Drop the per-path memos (parent chain + per-directory verdict).
+
+        Called at the start of every scan / preview / clean so a chain that
+        was verified as clean in one operation is not reused in the next one
+        after the filesystem changed (a directory swapped for a junction).
+        Root sets stay cached: invalidating them costs known-folder syscalls.
+        """
+        self._parent_clean.clear()
+        self._dir_verdict.clear()
 
     def exact_roots(self) -> frozenset[str]:
         """Get system dirs + environment roots: refused as exact targets.
@@ -594,7 +611,59 @@ class SafetyGuard:
         Returns:
             str: Normalized path (lowercase on Windows, absolute, no redundant separators).
         """
-        return os.path.normcase(os.path.normpath(os.path.expandvars(path)))
+        if "%" in path:
+            # Most targets in a scan carry no %ENV% token; expandvars is a
+            # measurable share of the per-file gate cost.
+            path = os.path.expandvars(path)
+        return os.path.normcase(os.path.normpath(path))
+
+    @staticmethod
+    def _parent_of(norm: str) -> str:
+        """Parent directory of an already normalized path, without ntpath.split.
+
+        os.path.dirname() is pure-Python string surgery that showed up as the
+        single hottest function of the per-file gate. A normalized path uses
+        os.sep, so rpartition gives the same answer for a fraction of the
+        cost; `c:` is promoted to `c:\\` because a bare drive is
+        drive-relative, not the root.
+
+        Args:
+            norm: Normalized path (from _norm()).
+
+        Returns:
+            str: The parent directory.
+        """
+        parent, sep, _name = norm.rpartition(os.sep)
+        if not sep:
+            return ""
+        if parent.endswith(":"):
+            parent += os.sep
+        return parent or os.sep
+
+    def _chain_clean_for_parent(self, parent: str) -> bool:
+        """Memoized: True when `parent` (a directory) is a real directory.
+
+        Args:
+            parent: Directory path (already normalized).
+
+        Returns:
+            bool: True when realpath(parent) == parent (no junction/symlink
+            anywhere in its chain).
+        """
+        cached = self._parent_clean.get(parent)
+        if cached is None:
+            # Comparison must be normcase both sides; comparing a
+            # normcased realpath to a raw parent fails on Windows when the
+            # test uses POSIX "/dirs/..." style paths (E3, Windows).
+            norm_parent = os.path.normcase(os.path.normpath(parent))
+            cached = (os.path.normcase(os.path.normpath(
+                os.path.realpath(parent))) == norm_parent)
+            if len(self._parent_clean) >= _PARENT_CACHE_CAP:
+                self._parent_clean.popitem(last=False)
+            self._parent_clean[parent] = cached
+        else:
+            self._parent_clean.move_to_end(parent)
+        return cached
 
     def _parent_chain_is_clean(self, norm: str) -> bool:
         """Check if the parent directory chain of `norm` contains no junction/reparse point.
@@ -620,21 +689,7 @@ class SafetyGuard:
               dict operations, no cross-thread invariant beyond "values
               are pure functions of the path".
         """
-        parent = os.path.dirname(norm)
-        cached = self._parent_clean.get(parent)
-        if cached is None:
-            # Comparison must be normcase both sides; comparing a
-            # normcased realpath to a raw parent fails on Windows when the
-            # test uses POSIX "/dirs/..." style paths (E3, Windows).
-            norm_parent = os.path.normcase(os.path.normpath(parent))
-            cached = (os.path.normcase(os.path.normpath(
-                os.path.realpath(parent))) == norm_parent)
-            if len(self._parent_clean) >= _PARENT_CACHE_CAP:
-                self._parent_clean.popitem(last=False)
-            self._parent_clean[parent] = cached
-        else:
-            self._parent_clean.move_to_end(parent)
-        return cached
+        return self._chain_clean_for_parent(os.path.dirname(norm))
 
     def _under_protected(self, norm: str) -> bool:
         """Check if `norm` is a protected user folder or one of its descendants.
@@ -648,6 +703,61 @@ class SafetyGuard:
         roots = self.protected_user_roots()
         return any(norm == root or norm.startswith(root + os.sep)
                    for root in roots)
+
+    def path_has_reparse_ancestor(self, path: str) -> bool:
+        """True when a junction/symlink sits in the parent chain of `path`.
+
+        Args:
+            path: Any path (raw, with %ENV% variables allowed).
+
+        Returns:
+            bool: True when any directory above the target is a reparse
+            point. Callers (analyse/preview) use it to skip roots that the
+            strict delete policy would refuse anyway.
+        """
+        return not self._parent_chain_is_clean(self._norm(path))
+
+    def _dir_file_verdict(self, parent: str) -> tuple[bool, str]:
+        """Per-directory verdict for FILE targets directly under `parent`.
+
+        The file-level rules that depend on the directory (loose children of
+        the Windows dir, files inside System32/SysWOW64/Boot with their
+        exempt prefixes, the Recent tree) are the same for every file in a
+        folder, so they are computed once per directory from its canonical
+        form (one `_canon` instead of one per file).
+
+        Args:
+            parent: Normalized parent directory (from _norm()).
+
+        Returns:
+            tuple[bool, str]: (denied, exempt) where `exempt` is non-empty
+            when the whole directory subtree is inside a whitelisted
+            sub-tree (LogFiles, spool\\PRINTERS, winevt\\logs).
+        """
+        cached = self._dir_verdict.get(parent)
+        if cached is not None:
+            self._dir_verdict.move_to_end(parent)
+            return cached
+        canon_parent = _canon(parent)
+        verdict: tuple[bool, str] = (False, "")
+        self._critical_tree_roots()  # ensures self._windows_dir is set
+        if (canon_parent == self._windows_dir
+                or is_windows_shell_state(canon_parent)):
+            verdict = (True, "")
+        else:
+            for tree in self._critical_tree_roots():
+                if canon_parent == tree or canon_parent.startswith(tree + "\\"):
+                    rel = ("" if canon_parent == tree
+                           else canon_parent[len(tree) + 1:])
+                    prefix = (rel + "\\") if rel else ""
+                    exempt = (prefix if prefix.startswith(
+                        _TREE_FILE_EXEMPT_PREFIXES) else "")
+                    verdict = (True, exempt)
+                    break
+        if len(self._dir_verdict) >= _PARENT_CACHE_CAP:
+            self._dir_verdict.popitem(last=False)
+        self._dir_verdict[parent] = verdict
+        return verdict
 
     def is_safe_delete_target(self, path: str,
                               is_dir: bool | None = None) -> bool:
@@ -678,23 +788,28 @@ class SafetyGuard:
             1. Drive roots (C:\\\\) are always refused.
             2. Exact matches of system directories (C:\\Windows, Program Files)
                and environment roots (USERPROFILE, APPDATA) are refused.
-            3. For file targets (is_dir=False):
+            3. Reparse points (strict): if ANY directory above the target is a
+               junction or symlink, the target is refused, file or folder,
+               whatever it resolves to. A link to a protected folder used to be
+               refused already, but a link to an ordinary folder (e.g.
+               %TEMP%\\link -> D:\\Projects) was allowed and let a rule delete
+               files outside the tree being cleaned. The link ITSELF (whose
+               parents are real) stays removable: _remove_link only drops the
+               link, never its target.
+            4. For file targets (is_dir=False):
                - Lote D5: OS-critical files (deny-listed basenames, loose
                  files directly under the Windows directory, files inside
                  System32/SysWOW64/Boot) are refused; cleanable sub-trees
                  (LogFiles, spool PRINTERS, winevt Logs) stay whitelisted.
                - Files anywhere else (including under protected folders) are
-                 allowed IF the parent chain has no junctions.
-               - Files reached *through* a junction into a protected area or
-                 an OS binary tree are refused (realpath check).
-            4. For folder targets (is_dir=True):
+                 allowed when the parent chain has no reparse points.
+            5. For folder targets (is_dir=True):
                - Lote D5: any folder inside System32/SysWOW64/Boot or
                  directly under the Windows directory is refused
                  (no exemptions).
                - The folder itself or any folder under a protected user folder
-                 is refused (prevents recursive deletion of Documents, etc.).
-               - Folders reached through a junction into a protected area are
-                 refused (realpath check).
+                 is refused (prevents recursive deletion of Documents, etc.),
+                 also when the folder IS a link resolving into one.
                
         Example:
             >>> guard = SafetyGuard()
@@ -706,14 +821,12 @@ class SafetyGuard:
             True  # Individual file under Documents is allowed (that's the cleanup)
         """
         norm = self._norm(path)
-        if self.is_drive_root(norm):
+        # Cheap drive-root short-circuit: only 3-char roots (c:\\) or UNC
+        # roots can be one, so the per-file path skips normpath+splitdrive.
+        if (len(norm) <= 3 or norm.startswith("\\\\")) and \
+                self.is_drive_root(norm):
             return False
         if norm in self.exact_roots():
-            return False
-        # Windows shell navigation state (Recent tree: recent files, Quick
-        # Access pins and jump lists) is never a deletion target, file or
-        # folder, whatever category asks for it.
-        if is_windows_shell_state(norm):
             return False
         if is_dir is None:
             try:
@@ -721,29 +834,28 @@ class SafetyGuard:
             except OSError:
                 is_dir = True  # conservative: unknown targets are folders
         if not is_dir:
-            # Lote D5: OS-critical files are refused before anything else
-            # (deny-list basenames, loose Windows-dir children, binary trees).
-            if self._is_critical_file_target(norm):
+            # Fast path: one normalization + two dict lookups. Everything
+            # else is per-directory (cached) or a set membership test.
+            parent = self._parent_of(norm)
+            name = norm.rpartition(os.sep)[2]
+            denied, exempt = self._dir_file_verdict(parent)
+            if name.lower() in _CRITICAL_FILE_NAMES:
                 return False
-            # Single file: direct paths anywhere (including under
-            # protected folders) are the cleanup itself. Only a file
-            # reached *through* a junction into a protected area is
-            # refused (its literal path looks harmless but resolves
-            # inside the protected folder).
-            if self._parent_chain_is_clean(norm):
-                return True
-            real = self._norm(os.path.realpath(os.path.expandvars(path)))
-            # D5: a junction may resolve into an OS binary tree — the
-            # resolved path gets the same deny-list treatment.
-            if self._is_critical_file_target(real):
+            if denied and not exempt:
                 return False
-            if is_windows_shell_state(real):
-                return False
-            return real == norm or not self._under_protected(real)
+            # Strict reparse policy: a file reached through a junction or
+            # symlink is never a target.
+            return self._chain_clean_for_parent(parent)
         # Folder target: refuse OS-critical trees first (D5), then the
         # folder itself or any folder under a protected user folder,
         # also when reached through a junction.
+        if is_windows_shell_state(norm):
+            return False
         if self._is_critical_folder_target(norm):
+            return False
+        if not self._parent_chain_is_clean(norm):
+            # Strict reparse policy: a folder whose path goes through a
+            # junction/symlink is never a recursive target.
             return False
         real = self._norm(os.path.realpath(os.path.expandvars(path)))
         if self.is_drive_root(real) or real in self.exact_roots():

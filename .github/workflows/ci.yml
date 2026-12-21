@@ -48,6 +48,12 @@ jobs:
       - name: Run Bandit (security scanner)
         run: bandit -r limpiapro/ -c pyproject.toml -f json -o bandit-report.json
 
+      - name: Audit runtime dependencies (pip-audit)
+        # Fails on a known CVE in the exact pins of requirements.txt. The
+        # pin itself comes from requirements-dev.txt (pinned exactly, like
+        # the other lint tools).
+        run: python -m pip_audit -r requirements.txt --strict
+
       - name: Upload Bandit report
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

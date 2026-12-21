@@ -1,7 +1,8 @@
 # Development / CI tooling — pinned EXACT versions so lint results stay
 # reproducible: newer ruff/pyright releases silently add rules that turn
 # a green pipeline red without any code change.
-# Last audit: 2026-08-27 (ruff+bandit+pyright runs verified on this pin set).
+# Last audit: 2026-12-20 (ruff+bandit+pyright+pip-audit runs verified on this
+# pin set).
 pytest==9.1.1
 pyinstaller==6.22.2
 ruff==0.16.4
@@ -10,3 +11,6 @@ bandit==1.9.4
 # Parses the CI workflow in tests/test_repo_hygiene.py so a corrupted or
 # untagged-action workflow can never reach main again.
 pyyaml==6.0.3
+# Audits the exact runtime pins of requirements.txt for known CVEs (CI lint
+# job). Added in 2.13.0; requirements.txt audited clean on that pin set.
+pip-audit==2.10.1

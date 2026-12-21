@@ -25,7 +25,7 @@ import threading
 
 from .audit_log import audit
 from .i18n import t
-from .safety import is_windows_shell_state
+from .safety import is_windows_shell_state, safety_guard
 from .utils import (
     PROGRESS_DELETE,
     DeleteError,
@@ -243,6 +243,11 @@ class CleanCategory:
             # nor the clean ever lists or deletes those entries.
             if is_windows_shell_state(root):
                 continue
+            # Strict reparse policy: a root reached through a junction or
+            # symlink is skipped here (and would be refused by the gate), so
+            # the analysis never advertises targets that cannot be deleted.
+            if safety_guard().path_has_reparse_ancestor(root):
+                continue
             if os.path.exists(root) and not is_junction(root):
                 yield rule, root
 
@@ -270,7 +275,7 @@ class CleanCategory:
             tuple[str, os.DirEntry | None]: (target_path, dir_entry_or_None).
         """
         if os.path.isfile(root):
-            if (self._match_re(os.path.basename(root), rule.patterns_re)
+            if (rule.matches_name(os.path.basename(root))
                     and not rule.is_excluded(root)
                     and is_safe_delete_target(root, is_dir=False)):
                 yield root, None
@@ -279,10 +284,57 @@ class CleanCategory:
         # DirEntry carries the stat, so the scan can reuse it.
         for entry in _iter_tree_files(root, should_cancel,
                                       recurse=rule.recurse):
-            if (self._match_re(entry.name, rule.patterns_re)
+            if (rule.matches_name(entry.name)
                     and not rule.is_excluded(entry.path)
                     and is_safe_delete_target(entry.path, is_dir=False)):
                 yield entry.path, entry
+
+    def _walk_rule_root(self, pair, should_cancel=None):
+        """Materialize the targets of ONE (rule, root) pair.
+
+        Used by the parallel walk of list_files()/_collect(): the per-file
+        match/exclude/gate logic is still _iter_root_targets (single source
+        of truth), only the root traversal is spread across the pool.
+
+        Args:
+            pair (tuple): (WinAppRule, root) as yielded by _rule_roots().
+            should_cancel (callable, optional): Cooperative cancellation.
+
+        Returns:
+            list[tuple]: (rule, path) pairs for this root, in walk order.
+        """
+        rule, root = pair
+        return [(rule, path) for path, _entry in
+                self._iter_root_targets(rule, root, should_cancel)]
+
+    def _collect_rule_targets(self, should_cancel=None):
+        """All (rule, path) targets of the rule set, roots walked in parallel.
+
+        The preview, the snapshot and the direct clean walk the same roots;
+        walking them one after another took 13 s for the bundled winapp2.ini
+        on a 4-thread pool, so the roots are spread across _parallel_map
+        (Lote D7 pattern) and concatenated in rule order (deterministic
+        result: identical to the sequential _iter_targets walk).
+
+        Args:
+            should_cancel (callable, optional): Cooperative cancellation.
+
+        Returns:
+            list[tuple]: (rule, path) targets.
+        """
+        pairs = list(self._rule_roots())
+        if not pairs:
+            return []
+        if len(pairs) == 1:
+            chunks = [self._walk_rule_root(pairs[0], should_cancel)]
+        else:
+            chunks = _parallel_map(
+                lambda pair: self._walk_rule_root(pair, should_cancel), pairs)
+        out = []
+        for chunk in chunks:
+            if chunk:  # a crashed worker yields None from _parallel_map
+                out.extend(chunk)
+        return out
 
     def _iter_targets(self, should_cancel=None):
         """Iterate over all targets the category would clean.
@@ -321,6 +373,10 @@ class CleanCategory:
             for loc in self._locations_existing():
                 if should_cancel and should_cancel():
                     return
+                # Strict reparse policy: a location whose path goes through a
+                # junction/symlink is never walked nor cleaned.
+                if safety_guard().path_has_reparse_ancestor(loc):
+                    continue
                 # SECURITY: never list THROUGH a reparse point. A symlink or
                 # junction sitting under a cleanup location would otherwise
                 # expose its TARGET's contents as deletable paths (a link in
@@ -443,6 +499,7 @@ class CleanCategory:
             - Cooperative cancellation: Respects should_cancel() between locations.
             - Performance: Uses cached DirEntry stats to avoid redundant syscalls.
         """
+        safety_guard().reset_memo()
         audit.log_operation(
             operation="scan",
             category=self.key,
@@ -465,6 +522,10 @@ class CleanCategory:
                 # nor cleaned: reporting a size that can never be freed
                 # would leave the category stuck at a non-zero value.
                 if is_windows_shell_state(loc):
+                    return 0, 0
+                # Strict reparse policy: a location reached through a link is
+                # not measured either (mirrors _iter_targets).
+                if safety_guard().path_has_reparse_ancestor(loc):
                     return 0, 0
                 # SECURITY: reparse points are never walked (listing through
                 # a symlink/junction would measure its target's contents).
@@ -565,7 +626,9 @@ class CleanCategory:
             - If no preview is requested before clean(), clean() will generate
               a fresh snapshot internally.
         """
-        targets = list(self._iter_targets())
+        safety_guard().reset_memo()
+        targets = (self._collect_rule_targets() if self.rules
+                   else list(self._iter_targets()))
         self._snapshot = targets
         scanned = len(targets)
         files = [path for _rule, path in targets[:limit]]
@@ -595,10 +658,11 @@ class CleanCategory:
                             if r is not None and r.remove_self]
             self._snapshot = None
         else:
-            targets = []
+            entries = (self._collect_rule_targets() if self.rules
+                       else list(self._iter_targets()))
+            targets = [path for _rule, path in entries]
             remove_roots = []
-            for rule, path in self._iter_targets():
-                targets.append(path)
+            for rule, _path in entries:
                 if rule is not None and rule.remove_self:
                     root = os.path.abspath(os.path.expandvars(rule.root))
                     if root not in remove_roots:
@@ -648,6 +712,7 @@ class CleanCategory:
             - Error handling: Collects DeleteError objects for detailed reporting.
         """
         targets, remove_roots = self._collect()
+        safety_guard().reset_memo()
         if on_file:
             for target in targets:
                 on_file(target)

@@ -15,6 +15,7 @@ Design Principles:
 
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import os
 
@@ -221,7 +222,14 @@ def apply_theme(app, accent: str | None = None, dark: bool | None = None) -> str
     # Keep the SVG icon palette in sync with the applied theme.
     from . import icons
     icons.set_icon_theme(dark)
-    app.setStyleSheet(build_stylesheet(accent, dark))
+    # Re-applying the same stylesheet makes Qt re-polish every widget: keep
+    # the last (accent, dark) applied to this QApplication and skip the
+    # no-op pass (runtime theme toggles still re-apply because the key changes).
+    key = (accent, dark)
+    if getattr(app, "_limpiapro_qss_key", None) != key:
+        app.setStyleSheet(build_stylesheet(accent, dark))
+        with contextlib.suppress(AttributeError, TypeError):
+            app._limpiapro_qss_key = key
     return accent
 
 

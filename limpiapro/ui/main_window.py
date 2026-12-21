@@ -141,12 +141,28 @@ class MainWindow(QMainWindow):
         self.resize(1000, 680)
         self.setMinimumSize(860, 560)
 
+        # Apply the saved theme BEFORE building widgets: building first and
+        # re-applying the stylesheet afterwards painted the default palette
+        # and then re-rendered every icon (two passes on every startup).
+        t_theme = time.perf_counter()
+        ui_theme.apply_theme(
+            QApplication.instance(),
+            dark={"dark": True, "light": False, "system": None}[
+                self.settings.theme])
+        _errlog(f"qt: theme applied in {time.perf_counter() - t_theme:.3f}s")
+
+        t_ui = time.perf_counter()
         self._build_ui()
-        _errlog(f"qt: ui built in {time.perf_counter() - _t0:.3f}s")
+        _errlog(f"qt: ui built in {time.perf_counter() - t_ui:.3f}s")
+        t_wire = time.perf_counter()
         self._wire_controller()
+        _errlog(f"qt: controller wired in {time.perf_counter() - t_wire:.3f}s")
+        t_mica = time.perf_counter()
         ui_theme.apply_mica_backdrop(self)
-        self.apply_theme()
+        _errlog(f"qt: mica in {time.perf_counter() - t_mica:.3f}s")
+        t_page = time.perf_counter()
         self.show_page("clean")
+        _errlog(f"qt: clean page built in {time.perf_counter() - t_page:.3f}s")
         _errlog(f"qt: window ready in {time.perf_counter() - _t0:.3f}s")
 
         self.log(t("log.started_admin" if is_admin() else "log.started_no_admin",

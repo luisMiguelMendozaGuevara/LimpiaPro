@@ -299,3 +299,120 @@ def test_build_categories_has_no_history_category(monkeypatch):
     cats = build_categories(load_winapp=False)
     assert "history" not in {c.key for c in cats}
 
+
+def test_junction_into_unprotected_folder_is_refused(tmp_path):
+    """Strict reparse policy: a link to an ordinary folder must not let a
+    target through it be deleted.
+
+    Regression: is_safe_delete_target only refused targets reached through a
+    junction when the resolution landed in a protected area or an OS binary
+    tree. A junction to D:\\Projects (a normal folder) was accepted, so a
+    winapp2 rule or a location crossing the link deleted real files there.
+    """
+    target = tmp_path / "archive"
+    target.mkdir()
+    data = target / "photo.bin"
+    data.write_bytes(b"real data")
+    sub = target / "sub"
+    sub.mkdir()
+    (sub / "nested.txt").write_text("x", encoding="utf-8")
+    link = tmp_path / "cache_link"
+    if not _make_junction(str(link), str(target)):
+        pytest.skip("junctions are unavailable")
+
+    guard = safety_guard()
+    through_file = os.path.join(str(link), "photo.bin")
+    through_dir = os.path.join(str(link), "sub")
+
+    assert guard.path_has_reparse_ancestor(through_file) is True
+    assert guard.path_has_reparse_ancestor(str(link)) is False
+    assert guard.is_safe_delete_target(through_file, is_dir=False) is False
+    assert guard.is_safe_delete_target(through_dir, is_dir=True) is False
+
+    gone, _freed, errors = _delete_measured(through_file)
+    assert gone is False
+    assert errors and errors[0].kind == "safety"
+    assert data.exists()
+
+    gone2, _freed2, errors2 = _delete_measured(through_dir)
+    assert gone2 is False
+    assert errors2 and errors2[0].kind == "safety"
+    assert (sub / "nested.txt").exists()
+
+    # The link itself is still removable as a link, never its target.
+    gone3, _freed3, _errors3 = _delete_measured(str(link))
+    assert gone3 is True
+    assert data.exists()
+
+
+def test_rule_root_behind_a_junction_is_skipped(tmp_path):
+    """The analysis must not advertise targets the strict gate refuses."""
+    target = tmp_path / "outside"
+    target.mkdir()
+    (target / "junk.tmp").write_bytes(b"x" * 16)
+    link = tmp_path / "linkdir"
+    if not _make_junction(str(link), str(target)):
+        pytest.skip("junctions are unavailable")
+
+    # A rule whose root goes THROUGH the junction (sub-path of the link).
+    deep = os.path.join(str(link), "sub")
+    os.makedirs(deep, exist_ok=True)
+    (target / "sub" / "junk2.tmp").write_bytes(b"y" * 16)
+    rule = WinAppRule(root=deep, recurse=True, patterns=("*.tmp",))
+    cat = CleanCategory("j", "J", "", [])
+    cat.rules = [rule]
+
+    assert list(cat._iter_targets()) == []
+    assert cat.list_files() == ([], 0)
+    removed, errors, _freed = cat.clean()
+    assert removed == 0 and errors == 0
+    assert (target / "sub" / "junk2.tmp").exists()
+
+
+def test_gate_fast_path_matches_the_reference_rules(tmp_path):
+    """The per-directory verdict cache must answer exactly like the
+    reference (uncached) rule check for every corner the D5 gate covers."""
+    guard = safety_guard()
+    windows = guard._critical_tree_roots()  # ensures _windows_dir is set
+    win_dir = guard._windows_dir
+    assert win_dir
+    tree = sorted(windows)[0]
+    cases = [
+        os.path.join(win_dir, "Temp", "x.tmp"),
+        os.path.join(win_dir, "explorer.exe"),
+        os.path.join(tree, "drivers", "etc", "hosts"),
+        os.path.join(tree, "LogFiles", "W3SVC1", "x.log"),
+        os.path.join(tree, "spool", "PRINTERS", "j.spl"),
+        os.path.join(tree, "winevt", "Logs", "a.evtx"),
+        os.path.join(tree, "config", "x"),
+        os.path.join(str(tmp_path), "ntoskrnl.exe"),
+        os.path.join(str(tmp_path), "harmless.tmp"),
+    ]
+    for path in cases:
+        got = guard.is_safe_delete_target(path, is_dir=False)
+        reference = not guard._is_critical_file_target(guard._norm(path))
+        assert got is reference, f"{path}: fast={got} reference={reference}"
+
+
+def test_reset_memo_drops_the_parent_cache(monkeypatch):
+    """A chain verified clean in one operation is not reused in the next."""
+    from limpiapro import safety as safety_mod
+    from limpiapro.safety import SafetyGuard
+
+    guard = SafetyGuard()
+    calls = []
+
+    def fake_realpath(p):
+        calls.append(p)
+        return p
+
+    monkeypatch.setattr(safety_mod.os.path, "realpath", fake_realpath)
+    guard._chain_clean_for_parent("/dirs/a")
+    guard._chain_clean_for_parent("/dirs/a")
+    assert calls == ["/dirs/a"], "memo hit expected"
+    guard.reset_memo()
+    guard._chain_clean_for_parent("/dirs/a")
+    assert calls == ["/dirs/a", "/dirs/a"], "reset_memo must drop it"
+    # Root sets stay cached (only the path memos are dropped).
+    assert guard._exact_roots is None or isinstance(guard._exact_roots, frozenset)
+

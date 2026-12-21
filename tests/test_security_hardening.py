@@ -84,6 +84,15 @@ def test_ci_lint_tools_come_from_pinned_requirements():
         r"pip install -r requirements\.txt -r requirements-dev\.txt", text)
 
 
+def test_ci_audits_the_runtime_pins():
+    """Known CVEs in the shipped pins must fail the lint job."""
+    text = WF_PATH.read_text(encoding="utf-8")
+    assert "python -m pip_audit -r requirements.txt --strict" in text
+    dev = (REPO_ROOT / "requirements-dev.txt").read_text(encoding="utf-8")
+    assert re.search(r"^pip-audit==\d", dev, re.M), \
+        "pip-audit must be an exact pin in requirements-dev.txt"
+
+
 # -------------------------------------------- S2a redact_user_paths()
 
 @pytest.fixture()

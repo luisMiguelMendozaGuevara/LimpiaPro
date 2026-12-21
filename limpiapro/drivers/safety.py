@@ -24,7 +24,7 @@ from datetime import datetime
 
 from ..audit_log import audit
 from ..paths import get_user_data_dir
-from ..utils import is_admin
+from ..utils import is_admin, system32_exe
 from .models import SafetyReport
 
 # 1 GiB: un paquete de driver + su instalacion necesita espacio holgado.
@@ -196,9 +196,10 @@ def export_drivers(dest: str) -> tuple[bool, str]:
     """
     try:
         os.makedirs(dest, exist_ok=True)
-        # Arg list, never a shell string; pnputil lives in System32.
-        result = subprocess.run(  # nosec B603, B607 - arg list, no shell
-            ["pnputil.exe", "/export-driver", "*", dest],
+        # Arg list, never a shell string; absolute System32 path so a planted
+        # pnputil.exe next to the app cannot be picked up.
+        result = subprocess.run(  # nosec B603 - arg list, no shell
+            [system32_exe("pnputil.exe"), "/export-driver", "*", dest],
             capture_output=True, text=True, timeout=300, check=False)
     except (OSError, subprocess.TimeoutExpired) as exc:
         return False, str(exc)

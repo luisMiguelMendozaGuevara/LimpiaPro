@@ -248,3 +248,46 @@ def test_run_async_error_path(qapp):
         qapp.processEvents()
         time.sleep(0.005)
     assert got and "boom" in got[0]
+
+
+def test_nav_icons_are_cached_per_palette(qapp):
+    """icons.nav() used to re-render the combined QIcon on every call."""
+    from limpiapro.ui import icons
+
+    icons.set_icon_theme(True)
+    first = icons.nav("clean")
+    assert icons.nav("clean") is first
+    icons.set_icon_theme(False)
+    assert icons.nav("clean") is not first
+    icons.set_icon_theme(True)
+
+
+def test_window_builds_with_the_saved_theme_and_skips_a_noop_reapply(
+        qapp, controller, tmp_path):
+    from limpiapro.ui import icons
+
+    settings = Settings(theme="light", auto_analyze=False,
+                        confirm_before_clean=False)
+    win = MainWindow(settings=settings, controller=controller)
+    win.show()
+    qapp.processEvents()
+    try:
+        assert icons._dark is False, "the window must build with the saved theme"
+        applied = []
+        real_set = qapp.setStyleSheet
+
+        def spy(qss):
+            applied.append(qss)
+            return real_set(qss)
+
+        qapp.setStyleSheet = spy
+        try:
+            win.apply_theme()          # same theme: no QSS re-apply
+            assert applied == []
+            win.settings.theme = "dark"
+            win.apply_theme()          # theme changed: applies once
+            assert len(applied) == 1
+        finally:
+            qapp.setStyleSheet = real_set
+    finally:
+        win.close()

@@ -71,6 +71,33 @@ from .safety import SafetyGuard, is_safe_delete_target
 _IO_REPARSE_TAG_MOUNT_POINT = 0xA000_0003
 
 
+def _entry_is_junction(entry) -> bool:
+    """True when a DirEntry is an NTFS junction, using its cached stat.
+
+    SECURITY: junctions are never descended into nor followed (the callers
+    check both this and entry.is_symlink()).
+
+    PERFORMANCE: os.path.isjunction(path) pays one lstat per call, which in
+    a winapp2 walk is tens of thousands of syscalls (3.4 s of a 14.7 s
+    preview). On Windows the DirEntry stat is already cached from
+    FindNextFile, so the reparse tag can be read without a syscall.
+
+    Args:
+        entry: An os.DirEntry (from os.scandir).
+
+    Returns:
+        bool: True for a junction (a symlink is NOT a junction: check
+            entry.is_symlink() separately).
+    """
+    if entry.is_symlink():
+        return False
+    try:
+        st = entry.stat(follow_symlinks=False)
+    except OSError:
+        return False
+    return getattr(st, "st_reparse_tag", 0) == _IO_REPARSE_TAG_MOUNT_POINT
+
+
 def _isjunction_reparse(path: str) -> bool:
     """Python 3.10/3.11 Windows fallback for os.path.isjunction().
 
@@ -424,11 +451,20 @@ def _parallel_map(func: Callable, items, workers: int | None = None) -> list:
     items = list(items)
     if not items:
         return []
-    if len(items) == 1 or workers == 1:
+    if len(items) == 1:
         try:
             return [func(items[0])]
         except Exception:
             return [None]
+    if workers == 1:
+        # Synchronous path: no pool, but every item still gets processed.
+        out = []
+        for it in items:
+            try:
+                out.append(func(it))
+            except Exception:  # noqa: PERF203 - one failure must not abort the batch
+                out.append(None)
+        return out
     w = min(len(items), workers or DEFAULT_WORKERS)
     with ThreadPoolExecutor(max_workers=w) as pool:
         futures = [pool.submit(func, it) for it in items]
@@ -493,7 +529,7 @@ def _iter_tree_files(folder: str, should_cancel=None, recurse: bool = True):
                 continue
             try:
                 if entry.is_dir(follow_symlinks=False):
-                    if is_junction(entry.path) or not recurse:
+                    if _entry_is_junction(entry) or not recurse:
                         continue
                     stack.append(os.scandir(entry.path))
                 elif entry.is_file(follow_symlinks=False):
@@ -508,6 +544,29 @@ def _iter_tree_files(folder: str, should_cancel=None, recurse: bool = True):
         for _it in stack:
             _it.close()
         stack.clear()
+
+
+def iter_file_stats(folder: str, should_cancel=None):
+    """Yield (path, size_bytes, mtime_ns) for each regular file under `folder`.
+
+    Single traversal, single cached stat per file: the duplicates scanner
+    needs the size to group and the mtime_ns to validate a snapshot, and
+    asking os.stat() again for the snapshot paid one extra syscall per
+    candidate file.
+
+    Args:
+        folder (str): Root folder to traverse.
+        should_cancel (callable, optional): Cooperative cancellation.
+
+    Yields:
+        tuple[str, int, int]: (absolute_path, size_in_bytes, mtime_ns).
+    """
+    for entry in _iter_tree_files(folder, should_cancel):
+        try:
+            st = entry.stat()
+        except OSError:
+            continue
+        yield entry.path, st.st_size, st.st_mtime_ns
 
 
 def iter_file_sizes(folder: str, should_cancel=None) -> Generator[tuple[str, int], None, None]:
@@ -535,6 +594,8 @@ def iter_file_sizes(folder: str, should_cancel=None) -> Generator[tuple[str, int
             yield entry.path, entry.stat().st_size
         except OSError:  # noqa: PERF203 - a bad entry must not abort the walk
             continue
+    # (iter_file_stats yields size+mtime from one stat; this generator stays
+    # for the callers that only need the size.)
 
 
 def _fast_folder_stats(folder: str, on_progress=None, should_cancel=None) -> tuple[int, int]:
@@ -930,14 +991,17 @@ def _delete_measured(path: str,
             errors.append(_make_error(d, "scandir", e))
             continue
         try:
+            if entry.is_symlink() or _entry_is_junction(entry):
+                # Symlink/junction INSIDE the tree: remove the link, never
+                # its target. A directory symlink used to fall into
+                # _remove_file (os.remove fails on it), so the link stayed
+                # behind and the folder could not be removed.
+                try:
+                    _remove_link(entry.path)
+                except OSError as e:
+                    errors.append(_make_error(entry.path, "rmtree", e))
+                continue
             if entry.is_dir(follow_symlinks=False):
-                if os.path.islink(entry.path) or is_junction(entry.path):
-                    # Junction/symlink: remove the link, never its target.
-                    try:
-                        _remove_link(entry.path)
-                    except OSError as e:
-                        errors.append(_make_error(entry.path, "rmtree", e))
-                    continue
                 stack.append((entry.path, os.scandir(entry.path)))
             else:
                 _remove_file(entry)
@@ -1150,6 +1214,40 @@ def _oem_cp() -> str:
         return "850"
 
 
+def system32_exe(name: str) -> str:
+    """Absolute path of a Windows system tool under System32.
+
+    Running a bare tool name ("tasklist", "pnputil.exe", ...) lets Windows
+    resolve the executable through the application directory and the current
+    directory BEFORE System32: a planted exe next to LimpiaPro.exe (or in the
+    working directory) would be launched with the app's administrator token.
+    Passing the absolute System32 path closes that search-order hijack.
+
+    Args:
+        name: Tool file name (e.g. "pnputil.exe"), or any path that already
+            carries a separator (returned unchanged).
+
+    Returns:
+        str: `<SystemRoot>\\System32\\<name>`, the value from
+        GetSystemDirectoryW when %SystemRoot% is absent, or `name` unchanged
+        when neither is available (last resort).
+    """
+    if not name or os.sep in name or "/" in name:
+        return name
+    sysdir = ""
+    root = os.environ.get("SystemRoot") or os.environ.get("WINDIR")  # noqa: SIM112 - Windows name
+    if root:
+        sysdir = os.path.join(root, "System32")
+    else:
+        try:
+            buf = ctypes.create_unicode_buffer(260)
+            if ctypes.windll.kernel32.GetSystemDirectoryW(buf, len(buf)):
+                sysdir = buf.value
+        except Exception:  # nosec B110 - best-effort API probe
+            sysdir = ""
+    return os.path.join(sysdir, name) if sysdir else name
+
+
 def run_system_cmd(args: list[str], timeout: int = 60) -> subprocess.CompletedProcess:
     """Run a Windows console command without a window, capturing stdout/stderr.
     
@@ -1177,6 +1275,9 @@ def run_system_cmd(args: list[str], timeout: int = 60) -> subprocess.CompletedPr
         >>> print(result.stdout)
     """
     return subprocess.run(  # nosec B603 - caller supplies arg list, no shell
-        args, capture_output=True, text=True,
+        # args[0] is resolved to System32: a bare tool name would search the
+        # app dir and the cwd first (planted-exe hijack).
+        [system32_exe(args[0]), *args[1:]] if args else args,
+        capture_output=True, text=True,
         encoding=f"cp{_oem_cp()}", errors="replace",
         timeout=timeout, creationflags=subprocess.CREATE_NO_WINDOW)
