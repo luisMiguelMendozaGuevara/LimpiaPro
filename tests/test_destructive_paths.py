@@ -259,3 +259,26 @@ def test_parallel_map_keeps_order_and_failure_semantics():
         return x
 
     assert _parallel_map(boom, [1, 2, 3]) == [1, None, 3]
+
+
+def test_delete_measured_reports_a_scandir_failure(tmp_path, monkeypatch):
+    """A folder that cannot be listed is reported, not crashed on."""
+    from limpiapro import utils as utils_mod
+
+    folder = tmp_path / "tree_scandir"
+    folder.mkdir()
+    real_scandir = os.scandir
+
+    def boom(path):
+        if os.path.normcase(str(path)) == os.path.normcase(str(folder)):
+            raise PermissionError(13, "access denied")
+        return real_scandir(path)
+
+    monkeypatch.setattr(utils_mod.os, "scandir", boom)
+
+    ok, freed, errors = utils_mod._delete_measured(str(folder))
+
+    assert ok is False
+    assert freed == 0
+    assert errors and errors[0].operation == "scandir"
+    assert errors[0].kind == "access_denied"

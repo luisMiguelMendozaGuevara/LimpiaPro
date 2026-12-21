@@ -5,6 +5,22 @@ Todos los cambios notables de este proyecto se documentarán en este archivo.
 El formato está basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
+## [2.13.5] - 2026-12-20
+
+### Testing (cobertura 77 % -> 79 %, +17 tests)
+- `test_wuapi_backend.py`: flujo de `WuapiBackend.scan` con COM falso (solo
+  drivers instalables, consulta exacta, CoInitialize/CoUninitialize),
+  traduccion de errores de Windows Update (wuauserv deshabilitado / sin red),
+  cache y ruta de `_wuapi_module`, `to_update` con interfaz tipada y tolerancia
+  a `QueryInterface` fallido, bordes de `_ole_date_text`/`_dec_int`, ciclo de
+  vida de `WuapiInstallBackend` (busqueda, cierre, CoUninitialize si falla el
+  arranque) y `install_updates` (excepcion del backend, cierre del propio).
+- `test_duplicates.py`: cancelacion entre fases de hash, candidato ilegible
+  contado en `skipped`, `delete_duplicates` salta ficheros cambiados e
+  informa de exitos y fallos.
+- `test_destructive_paths.py`: fallo de `scandir` en `_delete_measured`
+  reportado como `access_denied`.
+
 ## [2.13.4] - 2026-12-20
 
 ### Testing (cobertura 74 % -> 77 %, +39 tests)
