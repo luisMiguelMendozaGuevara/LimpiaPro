@@ -689,9 +689,11 @@ class CleanCategory:
                 state["done"] += 1
                 if ok:
                     state["removed"] += 1
-                    state["freed"] += size
                 else:
                     state["errors"] += 1
+                # Freed bytes are real even on a partial delete: a folder
+                # whose locked file survived still freed the rest.
+                state["freed"] += size
                 error_detail.extend(errors)
                 done, freed = state["done"], state["freed"]
             # Chunked progress so the GUI is not flooded with after(0, ...).
@@ -732,7 +734,11 @@ class CleanCategory:
                          "mode": "recycle" if to_recycle else "delete"})
 
         self.size = max(0, self.size - freed)
-        self.files = removed
+        # `removed` counts TARGETS, not files: a folder target is 1 even when
+        # it held hundreds of files. Overwriting self.files with it poisoned
+        # the cache with files=1, so only clear it when nothing is left.
+        if self.size == 0:
+            self.files = 0
         self.errors = errors
         self.delete_errors = error_detail
         return removed, errors, freed

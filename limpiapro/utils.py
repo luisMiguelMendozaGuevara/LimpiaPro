@@ -848,6 +848,7 @@ def _delete_measured(path: str,
         try:
             size = os.path.getsize(path)
         except OSError as e:
+            size = 0
             errors.append(_make_error(path, "stat", e))
         try:
             if os.path.isdir(path):
@@ -872,7 +873,9 @@ def _delete_measured(path: str,
                 errors.append(_make_error(path, "remove", e2))
         if not os.path.exists(path):
             return True, size, []
-        return False, size, errors or [DeleteError(
+        # Freed bytes are credited only for what actually left the disk: a
+        # target that survived (locked, access denied) freed nothing.
+        return False, 0, errors or [DeleteError(
             path=path, operation="remove", kind="other",
             message="path still exists after deletion")]
 
@@ -889,8 +892,9 @@ def _delete_measured(path: str,
         nonlocal freed
         if not os.path.lexists(entry.path):
             return
+        size = None
         try:
-            freed += entry.stat().st_size
+            size = entry.stat().st_size
         except FileNotFoundError:
             return
         except OSError as e:
@@ -906,6 +910,11 @@ def _delete_measured(path: str,
                 os.remove(entry.path)
             except OSError as e2:
                 errors.append(_make_error(entry.path, op, e2))
+                return
+        # Credit the size only after the file is really gone (a locked file
+        # used to be counted as freed space).
+        if size:
+            freed += size
 
     while stack:
         try:
@@ -935,7 +944,9 @@ def _delete_measured(path: str,
         except OSError as e:
             errors.append(_make_error(entry.path, "remove", e))
             continue
-    _safe_rmdir(path, errors)
+    # The root was already rmdir'd when its scandir iterator was exhausted
+    # (the pop path calls _safe_rmdir on every directory, root included), so
+    # calling it again here only duplicated the root's DeleteError records.
     return not os.path.exists(path), freed, errors
 
 

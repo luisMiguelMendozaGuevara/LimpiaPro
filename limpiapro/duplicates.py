@@ -99,9 +99,11 @@ def delete_duplicates(paths, snapshot, to_recycle: bool = False):
                     changed += 1
                     continue
             ok, size, del_errors = _delete_measured(p, to_recycle=to_recycle)
+            # Freed bytes are real even when the delete reports an error (a
+            # partially removed tree still freed its deleted files).
+            freed += size
             if ok:
                 removed += 1
-                freed += size
             else:
                 errors += 1
                 for err in del_errors:

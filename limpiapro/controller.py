@@ -241,15 +241,19 @@ class CleanWorker(QObject):
             # exactly the collected set without a second traversal.
             if cat._snapshot is None:
                 cat.list_files()
+            # Progress math must use the PRE-clean size: clean() subtracts the
+            # freed bytes from cat.size, so reading it afterwards made the
+            # cumulative base shrink and the bar stall below 100%.
+            cat_size = cat.size
             r, e, f = cat.clean(
-                target_bytes=cat.size,
+                target_bytes=cat_size,
                 to_recycle=self._to_recycle,
                 on_progress=(lambda frac, cum=cumulative, tot=target_all:
                              self.progress.emit(
                                  cum / tot + frac * (tot - cum) / tot)
                              if tot > 0 else None),
                 should_cancel=self._should_cancel)
-            cumulative += cat.size
+            cumulative += cat_size
             removed += r
             errors += e
             freed += f

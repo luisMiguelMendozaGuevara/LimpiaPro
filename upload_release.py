@@ -97,7 +97,9 @@ def _signtool() -> Path | None:
     found = which("signtool")
     if found:
         return Path(found)
-    kits = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"))
+    # Windows env names are case-insensitive; use the documented casing so
+    # the lint gate stays happy (SIM112).
+    kits = Path(os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)"))
     for candidate in sorted((kits / "Windows Kits" / "10" / "bin").glob(
             "*/x64/signtool.exe"), reverse=True):
         return candidate

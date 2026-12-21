@@ -21,7 +21,8 @@ sys.path.insert(0, REPO)
 # Stub de winreg (mismo que usan los tests en Linux) ANTES de importar limpiapro:
 SCRIPTS = "/home/z/my-project/scripts"
 sys.path.insert(0, SCRIPTS)
-import winreg_stub_plugin as _winreg_stub  # noqa: E402
+import winreg_stub_plugin as _winreg_stub
+
 sys.modules.setdefault("winreg", _winreg_stub)
 os.chdir(REPO)
 
@@ -36,7 +37,7 @@ def bench(fn, repeat=5):
 
 
 print("=== 1. parse_winapp_rules(winapp2.ini) ===")
-from limpiapro.winapp2 import parse_winapp_rules, invalidate_detect_cache, default_winapp_file
+from limpiapro.winapp2 import default_winapp_file, invalidate_detect_cache, parse_winapp_rules
 
 ini = default_winapp_file()
 print(f"  ini: {ini} ({os.path.getsize(ini):,} bytes)")
@@ -46,6 +47,7 @@ print(f"  parse+detect: min={t_min*1000:.1f} ms, mediana={t_med*1000:.1f} ms")
 
 print("=== 2. build_categories() completo ===")
 from limpiapro.categories import build_categories
+
 t_min, t_med = bench(build_categories, repeat=3)
 print(f"  build_categories: min={t_min*1000:.1f} ms, mediana={t_med*1000:.1f} ms")
 
@@ -62,6 +64,7 @@ print(f"  equivalente serie:            min={t_min*1000:.3f} ms")
 
 print("=== 4. ExcludeKey: fnmatch vs precompilado ===")
 from limpiapro.winapp2 import ExcludeKey
+
 sections = parse_winapp_rules(ini)
 excludes = [ex for s in sections for r in s.rules for ex in r.excludes]
 print(f"  ExcludeKeys reales en el ini (detect activo en Linux): {len(excludes)}")
@@ -78,6 +81,8 @@ if len(root_ex) < 10:
 print(f"  con root+masks (reales+synth): {len(root_ex)}")
 cands = [os.path.join(root_ex[0].root, f"file_{i}.tmp") for i in range(20000)]
 import fnmatch as _fn
+
+
 def with_fnmatch():
     n = 0
     for c in cands:
@@ -97,6 +102,7 @@ t_min, t_med = bench(with_fnmatch, repeat=3)
 print(f"  fnmatch actual: {t_med*1000:.1f} ms / 20k candidatos x {len(root_ex)} excludes (hits={n1})")
 # precompilado equivalente
 import re
+
 compiled = [(ex, re.compile(_fn.translate(p), re.IGNORECASE))
             for ex in root_ex for p in ex.patterns]
 def with_re():

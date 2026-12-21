@@ -19,6 +19,8 @@ from __future__ import annotations
 import json
 import threading
 
+import pytest
+
 from limpiapro import uninstall, utils
 from limpiapro.controller import (
     CleanWorker,
@@ -102,6 +104,39 @@ def test_clean_success_still_emits_finished_summary():
     worker.run()
 
     assert len(summary) == 1 and summary[0].removed == 3
+
+
+def test_clean_progress_uses_pre_clean_sizes():
+    """Progress must be scaled by the PRE-clean category sizes.
+
+    Regression: the cumulative base added cat.size AFTER clean() had already
+    subtracted the freed bytes, so every category after the first one
+    reported a fraction of the wrong total (0.25 instead of 0.75 here).
+    """
+
+    class _ProgressCat(_FakeCategory):
+        def __init__(self, key, size, fractions=()):
+            super().__init__(key=key, size=size)
+            self._fractions = fractions
+
+        def clean(self, target_bytes=0, to_recycle=False, on_progress=None,
+                  should_cancel=None):
+            for frac in self._fractions:
+                if on_progress:
+                    on_progress(frac)
+            self.size = 0
+            self.files = 0
+            return (1, 0, target_bytes)
+
+    cats = [_ProgressCat("a", 100), _ProgressCat("b", 100, (0.5,))]
+    worker = CleanWorker(cats, lambda: False)
+    seen: list = []
+    worker.progress.connect(seen.append)
+    worker.finished.connect(lambda *_: None)
+
+    worker.run()
+
+    assert seen == [pytest.approx(0.75)]
 
 
 # ------------------------------------------------ D3 post-clean cache

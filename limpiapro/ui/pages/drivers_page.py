@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 
 from ...audit_log import audit
 from ...drivers import DriverService
+from ...drivers.history import drop_install, load_history, record_install
 from ...drivers.rollback import rollback_driver
 from ...drivers.safety import prepare
 from ...drivers.wuapi import install_updates
@@ -53,10 +54,15 @@ class DriversPage(QWidget):
         self.host = host
         self._service = DriverService()
         self._updates: dict[str, object] = {}
-        self._installed: set[str] = set()
+        # Persistent rollback registry (drivers installed by LimpiaPro, even
+        # in an earlier session): source of truth for `_installed`.
+        self._history: dict[str, dict] = {
+            entry["update_id"]: entry for entry in load_history()}
+        self._installed: set[str] = set(self._history)
         self._cancel = threading.Event()
         self._progress_queue: queue.Queue | None = None
         self._busy = False
+        self._cancellable = False
         self._timer = QTimer(self)
         self._timer.setInterval(100)
         self._timer.timeout.connect(self._pump_progress)
@@ -148,11 +154,15 @@ class DriversPage(QWidget):
         self.scan_btn.setEnabled(not self._busy)
         self.install_btn.setEnabled(not self._busy and bool(self._updates))
         self.rollback_btn.setEnabled(not self._busy and bool(self._installed))
-        self.cancel_btn.setVisible(self._busy)
-        self.cancel_btn.setEnabled(self._busy)
+        # Cancel is only offered when it can actually do something: the scan
+        # and the rollback run in one blocking call and cannot be aborted.
+        show_cancel = self._busy and self._cancellable
+        self.cancel_btn.setVisible(show_cancel)
+        self.cancel_btn.setEnabled(show_cancel)
 
-    def _begin_busy(self) -> None:
+    def _begin_busy(self, cancellable: bool = True) -> None:
         self._busy = True
+        self._cancellable = bool(cancellable)
         self._refresh_buttons()
         self.progress.setRange(0, 0)
         self.progress.setVisible(True)
@@ -160,6 +170,7 @@ class DriversPage(QWidget):
 
     def _end_busy(self) -> None:
         self._busy = False
+        self._cancellable = False
         self._timer.stop()
         self.progress.setVisible(False)
         self.progress.setRange(0, 1)
@@ -168,20 +179,33 @@ class DriversPage(QWidget):
     # ------------------------------------------------------------ escaneo
     def start_scan(self) -> None:
         """Consultar Windows Update en segundo plano."""
-        self.scan_btn.setEnabled(False)
+        if self._busy:
+            return
+        self._cancel.clear()
+        self._begin_busy(cancellable=False)
         self.status_lbl.setText(t("drivers.scanning"))
         run_async(self, self._service.scan, self._on_scan_done,
                   on_error=self._on_scan_error)
 
     def _on_scan_done(self, updates) -> None:
-        self.scan_btn.setEnabled(True)
+        self._end_busy()
         self.tree.clear()
         self._updates = {update.update_id: update for update in updates}
         for update in updates:
             self.tree.addTopLevelItem(self._row(update))
+        # Installed drivers leave the IsInstalled=0 search, so a rescan would
+        # drop the only row the rollback can act on: keep them as rows.
+        installed_only = [entry for uid, entry in self._history.items()
+                          if uid not in self._updates]
+        for entry in installed_only:
+            self.tree.addTopLevelItem(self._history_row(entry))
         if updates:
             self._stack.setCurrentWidget(self.tree)
             self.status_lbl.setText(t("drivers.found", n=len(updates)))
+        elif installed_only:
+            self._stack.setCurrentWidget(self.tree)
+            self.status_lbl.setText(
+                t("drivers.installed_only", n=len(installed_only)))
         else:
             self._empty.text_lbl.setText(t("drivers.empty"))
             self._stack.setCurrentWidget(self._empty)
@@ -189,7 +213,7 @@ class DriversPage(QWidget):
         self._refresh_buttons()
 
     def _on_scan_error(self, exc) -> None:
-        self.scan_btn.setEnabled(True)
+        self._end_busy()
         _errlog(f"drivers: scan failed: {exc!r}")
         self.status_lbl.setText(t("drivers.error", error=str(exc)))
 
@@ -212,6 +236,21 @@ class DriversPage(QWidget):
             item.setToolTip(2, t("drivers.reboot"))
         return item
 
+    def _history_row(self, entry: dict) -> QTreeWidgetItem:
+        """Row for a driver installed earlier that the scan no longer offers."""
+        item = QTreeWidgetItem([
+            entry.get("device") or entry.get("update_id", ""),
+            "-",
+            "-",
+            entry.get("installed_at") or "-",
+            "-",
+            t("drivers.status_installed"),
+        ])
+        item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
+        item.setCheckState(0, Qt.Unchecked)
+        item.setData(0, Qt.UserRole, entry["update_id"])
+        return item
+
     # ---------------------------------------------------------- instalacion
     def _checked_updates(self) -> list:
         out = []
@@ -222,6 +261,18 @@ class DriversPage(QWidget):
             update = self._updates.get(item.data(0, Qt.UserRole))
             if update is not None:
                 out.append(update)
+        return out
+
+    def _checked_history(self) -> list[dict]:
+        """Checked rows that are installed drivers recorded in the history."""
+        out = []
+        for index in range(self.tree.topLevelItemCount()):
+            item = self.tree.topLevelItem(index)
+            if item is None or item.checkState(0) != Qt.Checked:
+                continue
+            entry = self._history.get(item.data(0, Qt.UserRole))
+            if entry is not None and entry.get("hardware_id"):
+                out.append(entry)
         return out
 
     def start_install(self) -> None:
@@ -235,7 +286,7 @@ class DriversPage(QWidget):
             return
         self._cancel.clear()
         self._progress_queue = queue.Queue()
-        self._begin_busy()
+        self._begin_busy(cancellable=True)
         run_async(self, lambda: self._install_worker(selected),
                   self._on_install_done, on_error=self._on_install_error)
 
@@ -314,6 +365,10 @@ class DriversPage(QWidget):
         self.status_lbl.setText(t("drivers.error", error=str(exc)))
 
     def _mark_installed(self, update_id: str) -> None:
+        update = self._updates.get(update_id)
+        if update is not None:
+            self._history = {entry["update_id"]: entry
+                             for entry in record_install(update)}
         self._installed.add(update_id)
         item = self._item_for(update_id)
         if item is not None:
@@ -328,22 +383,21 @@ class DriversPage(QWidget):
 
     # ------------------------------------------------------------ rollback
     def start_rollback(self) -> None:
-        selected = [
-            update for update in self._checked_updates()
-            if update.update_id in self._installed and update.hardware_id]
+        selected = self._checked_history()
         if not selected:
             app_info(self, "info", t("drivers.rollback"),
                      t("drivers.rollback_none"))
             return
-        device = selected[0].device if len(selected) == 1 else t(
+        device = selected[0]["device"] if len(selected) == 1 else t(
             "drivers.found", n=len(selected))
         if not app_confirm(self, "warning", t("drivers.rollback"),
                            t("drivers.rollback_confirm", device=device)):
             return
-        self._begin_busy()
+        # Rollback is a single blocking call per device: cancel cannot stop it.
+        self._begin_busy(cancellable=False)
         self.status_lbl.setText(t("drivers.rolling_back"))
-        run_async(self, lambda: [rollback_driver(u.hardware_id, u.device)
-                                 for u in selected],
+        run_async(self, lambda: [rollback_driver(e["hardware_id"], e["device"])
+                                 for e in selected],
                   self._on_rollback_done, on_error=self._on_rollback_error)
 
     def _on_rollback_done(self, outcomes) -> None:
@@ -371,9 +425,11 @@ class DriversPage(QWidget):
         self.status_lbl.setText(t("drivers.rollback_failed", error=str(exc)))
 
     def _mark_reverted(self, hardware_id: str) -> None:
-        for update_id, update in list(self._updates.items()):
-            if update.hardware_id == hardware_id:
+        for update_id, entry in list(self._history.items()):
+            if entry.get("hardware_id") == hardware_id:
+                self._history.pop(update_id, None)
                 self._installed.discard(update_id)
+                drop_install(update_id)
                 item = self._item_for(update_id)
                 if item is not None:
                     item.setText(_STATUS_COLUMN,
@@ -392,4 +448,4 @@ class DriversPage(QWidget):
     def _reboot() -> None:
         # Arg list, shell=False; shutdown.exe ships with Windows.
         subprocess.run(["shutdown.exe", "/r", "/t", "0"], check=False,
-                       shell=False)
+                       shell=False)  # nosec B603, B607 - arg list, no shell

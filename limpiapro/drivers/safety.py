@@ -197,7 +197,7 @@ def export_drivers(dest: str) -> tuple[bool, str]:
     try:
         os.makedirs(dest, exist_ok=True)
         # Arg list, never a shell string; pnputil lives in System32.
-        result = subprocess.run(
+        result = subprocess.run(  # nosec B603, B607 - arg list, no shell
             ["pnputil.exe", "/export-driver", "*", dest],
             capture_output=True, text=True, timeout=300, check=False)
     except (OSError, subprocess.TimeoutExpired) as exc:

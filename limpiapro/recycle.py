@@ -42,18 +42,34 @@ class _SHQUERYRBINFO(ctypes.Structure):
     ]
 
 
+def _drives_from_buffer(raw: str) -> list[str]:
+    """Split the GetLogicalDriveStringsW payload into drive roots.
+
+    The Win32 call writes a double-NUL-terminated MULTI_SZ of drive roots
+    ("C:\\\0D:\\\0\0"). Reading it through `.value` stops at the first
+    NUL and silently dropped every drive but the first, so the recycle-bin
+    size and the fallback walk only looked at C:.
+
+    Args:
+        raw: Buffer contents up to the length returned by the API.
+
+    Returns:
+        list[str]: Drive roots in the order the API reported them.
+    """
+    return [d for d in (raw or "").split("\x00") if d]
+
+
 def _logical_drives():
     """Get drive letters with root path (e.g. 'C:\\') from GetLogicalDriveStringsW.
     
     Returns:
         list[str]: List of drive root paths (e.g., ["C:\\", "D:\\"]).
     """
-    drives = []
     buf = ctypes.create_unicode_buffer(261)
     n = ctypes.windll.kernel32.GetLogicalDriveStringsW(len(buf), buf)
-    if n:
-        drives = [d for d in buf.value.split("\x00") if d]
-    return drives
+    if not n:
+        return []
+    return _drives_from_buffer(buf[:n])
 
 
 def _query_recycle_bin():

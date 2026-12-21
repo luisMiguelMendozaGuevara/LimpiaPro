@@ -55,3 +55,17 @@ def test_run_system_cmd_passes_safe_creationflags(monkeypatch):
     assert calls["kw"]["creationflags"] == subprocess.CREATE_NO_WINDOW
     assert calls["kw"]["capture_output"] is True
     assert calls["kw"]["text"] is True
+
+
+def test_drives_from_buffer_keeps_every_drive():
+    """GetLogicalDriveStringsW writes a double-NUL list.
+
+    Regression: the buffer was read through `.value`, which stops at the
+    first NUL, so only C:\\ ever reached the recycle-bin size query and the
+    fallback walk.
+    """
+    from limpiapro.recycle import _drives_from_buffer
+
+    assert _drives_from_buffer("C:\\\x00D:\\\x00\x00") == ["C:\\", "D:\\"]
+    assert _drives_from_buffer("C:\\\x00") == ["C:\\"]
+    assert _drives_from_buffer("") == []

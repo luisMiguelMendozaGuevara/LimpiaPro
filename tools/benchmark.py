@@ -87,7 +87,7 @@ def main(quick=False):
     n = 20000 if not quick else 3000
     path = os.path.join(os.environ["TEMP"], "lp_bench_gate", "file.tmp")
     t0 = time.perf_counter()
-    for i in range(n):
+    for _ in range(n):
         is_safe_delete_target(path, is_dir=False)
     dt = time.perf_counter() - t0
     print(f"{'is_safe_delete_target x' + str(n):<48} {dt * 1000:9.1f} ms "

@@ -240,6 +240,25 @@ def _friendly_error(exc: Exception) -> str:
     return text
 
 
+def _op_result_ok(code) -> bool:
+    """True when a WUAPI OperationResultCode means success.
+
+    `IOperationResult.ResultCode` is shared by the downloader and the
+    installer: orcSucceeded (2) and orcSucceededWithErrors (3) mean the
+    operation went through; orcFailed (4) and orcAborted (5) do not.
+
+    Args:
+        code: ResultCode value (int or COM variant convertible to int).
+
+    Returns:
+        bool: True for 2/3, False for anything else.
+    """
+    try:
+        return int(code) in (2, 3)
+    except (TypeError, ValueError):
+        return False
+
+
 class WuapiInstallBackend:
     """Descarga e instala una actualizacion cada vez (COM).
 
@@ -293,12 +312,18 @@ class WuapiInstallBackend:
         collection.Add(item)
         downloader = self._session.CreateUpdateDownloader()
         downloader.Updates = collection
-        downloader.Download()
+        download = downloader.Download()
+        download_code = int(download.ResultCode)
+        if not _op_result_ok(download_code):
+            # A failed download must not reach Install(): it reported a
+            # generic "ResultCode N" from the installer instead of the real
+            # download failure.
+            return False, f"download_failed:{download_code}", False
         installer = self._session.CreateUpdateInstaller()
         installer.Updates = collection
         result = installer.Install()
         code = int(result.ResultCode)
-        ok = code in (2, 3)  # Succeeded / SucceededWithErrors
+        ok = _op_result_ok(code)
         return ok, "" if ok else f"ResultCode {code}", bool(result.RebootRequired)
 
     def close(self) -> None:

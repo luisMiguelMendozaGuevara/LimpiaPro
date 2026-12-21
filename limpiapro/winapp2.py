@@ -58,6 +58,25 @@ _HIVES = {
 # Regex pattern for matching Detect/DetectFile keys (with optional index).
 _DETECT_RE = re.compile(r"^(detect|detectfile)\d*$", re.IGNORECASE)
 
+
+def _is_flag_token(token: str) -> bool:
+    """True for a bare flag word (no wildcard, no extension).
+
+    winapp2 masks always carry a wildcard or an extension (`*.log`,
+    `Thumbs.db`, `*`); a bare identifier like `RemoveEmptyFoldersOnly` is a
+    CCleaner-only directive sitting in the mask slot. Treating it as a mask
+    made the rule inert and hid a latent "delete everything under the root"
+    trap (masks=('removeemptyfoldersonly',) plus REMOVESELF).
+
+    Args:
+        token: One FileKey part, already stripped.
+
+    Returns:
+        bool: True when the token looks like a flag, not a mask.
+    """
+    low = (token or "").strip().lower()
+    return bool(low) and "*" not in low and "?" not in low and "." not in low
+
 # Sections whose FileKeys target user credentials or personal data.
 # The community winapp2.ini ships them for people who want that scrubbing,
 # but LimpiaPro's winapp2 category is one all-or-nothing checkbox, so
@@ -331,13 +350,35 @@ def _parse_filekey(val: str, excludes) -> WinAppRule | None:
     if star_tail:
         root = root[:-2]
     masks = parts[1] if len(parts) > 1 else ""
-    option = parts[2] if len(parts) > 2 else ""
-    # tolerate 'path|RECURSE' without masks
-    if masks.upper() in ("RECURSE", "REMOVESELF") and not option:
-        option = masks
-        masks = ""
-    recurse = option.lower() == "recurse" or star_tail
-    remove_self = option.lower() == "removeself"
+    recurse_flag = False
+    remove_self = False
+    # The mask slot itself may carry a flag (`path|RECURSE`,
+    # `path|RemoveEmptyFoldersOnly|REMOVESELF`): a flag keyword there is a
+    # flag, never a mask.
+    low_masks = masks.strip().lower()
+    if low_masks:
+        if low_masks == "recurse":
+            recurse_flag = True
+            masks = ""
+        elif low_masks == "removeself":
+            remove_self = True
+            masks = ""
+        elif _is_flag_token(masks):
+            # Unknown flag in the mask slot: the rule's meaning depends on a
+            # directive this parser does not implement, so drop it.
+            return None
+    for flag in parts[2:]:
+        low = flag.strip().lower()
+        if not low:
+            continue
+        if low == "recurse":
+            recurse_flag = True
+        elif low == "removeself":
+            remove_self = True
+        else:
+            # Unsupported CCleaner-only directive: drop the whole rule.
+            return None
+    recurse = recurse_flag or star_tail
     return WinAppRule(root, recurse=recurse, patterns=_split_masks(masks),
                       remove_self=remove_self, excludes=excludes)
 

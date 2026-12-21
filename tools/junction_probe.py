@@ -42,7 +42,7 @@ def main(scratch: str) -> None:
 
     # 1. os.walk descent
     walked = []
-    for cur, dirs, fnames in os.walk(link, followlinks=False):
+    for cur, _dirs, fnames in os.walk(link, followlinks=False):
         walked.extend(os.path.join(cur, n) for n in fnames)
     print(f"1. os.walk(followlinks=False) found files under junction: {sorted(walked)}")
 

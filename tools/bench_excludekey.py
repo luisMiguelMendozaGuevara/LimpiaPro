@@ -13,14 +13,15 @@ REPO = "/home/z/my-project/limpia-pro-analysis"
 sys.path.insert(0, REPO)
 SCRIPTS = "/home/z/my-project/scripts"
 sys.path.insert(0, SCRIPTS)
-import winreg_stub_plugin as _winreg_stub  # noqa: E402
+import winreg_stub_plugin as _winreg_stub
+
 sys.modules.setdefault("winreg", _winreg_stub)
 os.chdir(REPO)
 
-import fnmatch as _fn  # noqa: E402
-import re  # noqa: E402
+import fnmatch as _fn
+import re
 
-from limpiapro.winapp2 import ExcludeKey  # noqa: E402
+from limpiapro.winapp2 import ExcludeKey
 
 base = os.path.normpath(os.path.abspath("bench_root"))
 root_ex = [
