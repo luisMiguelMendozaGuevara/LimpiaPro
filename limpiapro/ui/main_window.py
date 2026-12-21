@@ -132,6 +132,10 @@ class MainWindow(QMainWindow):
         self._winapp_load_is_startup = True
         self._winapp_retries = 0
         self._auto_analyze_pending = False
+        # Set when a clean finishes: a full re-analysis runs as soon as the
+        # controller releases the busy flag (the in-place sizes are only an
+        # approximation of what really left the disk).
+        self._rescan_after_clean = False
 
         self.setWindowTitle(f"{APP_NAME} {APP_VERSION} - {t('app.window_subtitle')}")
         self.resize(1000, 680)
@@ -592,6 +596,15 @@ class MainWindow(QMainWindow):
 
     def _on_controller_busy(self, busy: bool) -> None:
         self.set_busy(busy)
+        if not busy and self._rescan_after_clean:
+            # A clean just finished: refresh the real numbers from disk.
+            # Queued here (not in _on_clean_finished) because the controller
+            # is still busy while that slot runs and analyze_all() is a
+            # no-op while busy is set.
+            self._rescan_after_clean = False
+            if not self._closing:
+                _errlog("qt: post-clean analysis begins")
+                self.analyze_all()
 
     def _on_analysis_progress(self, label: str, frac: float) -> None:
         self.set_status(f"{t('status.analyzing')} {label} ...")
@@ -622,10 +635,14 @@ class MainWindow(QMainWindow):
         self.log(t("log.total_freed", size=format_size(summary.freed)))
         self.set_status(t("status.clean_done",
                           size=format_size(summary.freed)))
-        # Refresh the rows from the post-clean sizes (no re-scan needed:
-        # the categories were updated in place).
+        # Refresh the rows from the post-clean sizes right away (instant
+        # feedback), then re-analyze for real: a locked file that survived,
+        # a new temp file or a rule that measures differently means the
+        # in-place approximation is not what the disk actually holds.
         for cat in self.controller.categories:
             self.pages_clean.on_category_updated(cat.key)
+        if not self._closing:
+            self._rescan_after_clean = True
 
     def _on_preview_done(self, data) -> None:
         labels = {c.key: c.label for c in self.controller.categories}

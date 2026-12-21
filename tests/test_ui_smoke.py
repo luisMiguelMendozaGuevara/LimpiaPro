@@ -94,7 +94,77 @@ def test_clean_updates_rows(qapp, controller, settings):
         win.controller.clean(["a", "b"])
         _spin(qapp, lambda: win.controller.busy)
         assert all(r.size == 0 for r in win.controller.get_results())
-        # rows refreshed from the post-clean sizes (no re-scan)
+        # rows refreshed from the post-clean sizes
+        assert (win.pages_clean.rows["a"].size_lbl.text()
+                == t("clean.is_clean"))
+    finally:
+        win.close()
+
+
+def test_clean_triggers_a_fresh_analysis(qapp, controller, settings):
+    """Finishing a clean must re-analyze automatically.
+
+    The in-place sizes are only an approximation (locked files survive, new
+    temp files show up), so the window refreshes the real numbers from disk
+    once the controller releases the busy flag.
+    """
+    win = MainWindow(settings=settings, controller=controller)
+    win.show()
+    qapp.processEvents()
+    try:
+        win.controller.analyze()
+        _spin(qapp, lambda: win.controller.busy)
+        scans = []
+        win.controller.analysis_started.connect(lambda: scans.append("start"))
+        win.controller.analysis_finished.connect(lambda: scans.append("done"))
+
+        win.controller.clean(["a", "b"])
+        _spin(qapp, lambda: win.controller.busy)
+        # The rescan is queued on the busy release: give the event loop a
+        # turn, then wait for the new analysis to finish.
+        for _ in range(50):
+            qapp.processEvents()
+            if scans:
+                break
+            time.sleep(0.01)
+        _spin(qapp, lambda: win.controller.busy)
+
+        assert scans == ["start", "done"], f"no post-clean analysis: {scans}"
+        assert all(r.size == 0 for r in win.controller.get_results())
+    finally:
+        win.close()
+
+
+def test_post_clean_rescan_reflects_the_disk(qapp, controller, settings):
+    """The automatic analysis re-reads the disk.
+
+    Category `b` is not cleaned but its folder grows between the first scan
+    and the clean of `a`: only a real re-analysis can show the new size.
+    """
+    win = MainWindow(settings=settings, controller=controller)
+    win.show()
+    qapp.processEvents()
+    try:
+        win.controller.analyze()
+        _spin(qapp, lambda: win.controller.busy)
+        assert win.pages_clean.rows["b"].size_lbl.text() == "200 B"
+
+        b_dir = controller.categories[1].locations[0]
+        with open(os.path.join(b_dir, "extra.tmp"), "wb") as fh:
+            fh.write(b"y" * 60)
+
+        win.controller.clean(["a"])
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            qapp.processEvents()
+            if (not controller.busy
+                    and controller.categories[1].size == 260):
+                break
+            time.sleep(0.01)
+        _spin(qapp, lambda: win.controller.busy)
+
+        assert controller.categories[1].size == 260
+        assert win.pages_clean.rows["b"].size_lbl.text() == "260 B"
         assert (win.pages_clean.rows["a"].size_lbl.text()
                 == t("clean.is_clean"))
     finally:
