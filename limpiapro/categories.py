@@ -270,22 +270,28 @@ class CleanCategory:
         """
         root, recurse, rules = group
         if os.path.isfile(root):
-            if not is_safe_delete_target(root, is_dir=False):
+            matched = [rule for rule in rules
+                       if rule.matches_name(os.path.basename(root))
+                       and not rule.is_excluded(root)]
+            if not matched or not is_safe_delete_target(root, is_dir=False):
                 return
-            name = os.path.basename(root)
-            for rule in rules:
-                if rule.matches_name(name) and not rule.is_excluded(root):
-                    yield rule, root, None
+            for rule in matched:
+                yield rule, root, None
             return
         # One scandir traversal per group (never into junctions); DirEntry
-        # carries the stat, so the scan can reuse it.
+        # carries the stat, so the scan can reuse it. Masks/exclusions are
+        # cheap string checks, so they run FIRST and the safety gate only
+        # once per candidate that at least one rule actually matched.
         for entry in _iter_tree_files(root, should_cancel, recurse=recurse):
+            matched = [rule for rule in rules
+                       if rule.matches_name(entry.name)
+                       and not rule.is_excluded(entry.path)]
+            if not matched:
+                continue
             if not is_safe_delete_target(entry.path, is_dir=False):
                 continue
-            for rule in rules:
-                if (rule.matches_name(entry.name)
-                        and not rule.is_excluded(entry.path)):
-                    yield rule, entry.path, entry
+            for rule in matched:
+                yield rule, entry.path, entry
 
     def _walk_rule_group(self, group, should_cancel=None):
         """Materialize the targets of ONE (root, rules) group.
@@ -371,41 +377,65 @@ class CleanCategory:
             for loc in self._locations_existing():
                 if should_cancel and should_cancel():
                     return
-                # Strict reparse policy: a location whose path goes through a
-                # junction/symlink is never walked nor cleaned.
-                if safety_guard().path_has_reparse_ancestor(loc):
+                for path, _is_dir, _is_link in self._iter_location_targets(
+                        loc, should_cancel):
+                    yield None, path
+
+    def _iter_location_targets(self, loc, should_cancel=None):
+        """Yield (path, is_dir, is_link) targets of ONE plain location.
+
+        Single source of truth for plain (non-winapp2) categories: scan(),
+        list_files()/_collect() and the preview consume this same top-level
+        set, gate included (scan() used to duplicate the walk by hand, which
+        could drift from what clean() actually deletes).
+
+        Args:
+            loc (str): Existing location path (env vars already expanded).
+            should_cancel (callable, optional): Cooperative cancellation.
+
+        Yields:
+            tuple[str, bool, bool]: (target_path, target_is_dir, is_link).
+        """
+        # Shell navigation state (Recent tree) is never measured nor
+        # cleaned: reporting a size that can never be freed would leave the
+        # category stuck at a non-zero value.
+        if is_windows_shell_state(loc):
+            return
+        # Strict reparse policy: a location whose path goes through a
+        # junction/symlink is never walked nor cleaned.
+        if safety_guard().path_has_reparse_ancestor(loc):
+            return
+        # SECURITY: never list THROUGH a reparse point. A symlink or
+        # junction sitting under a cleanup location would otherwise
+        # expose its TARGET's contents as deletable paths (a link in
+        # %TEMP% pointing at Documents would delete the documents).
+        # The link itself is yielded so it is removed as a link.
+        if (os.path.isdir(loc) and not is_junction(loc)
+                and not os.path.islink(loc)):
+            try:
+                names = os.listdir(loc)
+            except OSError:
+                return
+            for name in names:
+                if should_cancel and should_cancel():
+                    return
+                path = os.path.join(loc, name)
+                if is_windows_shell_state(path):
                     continue
-                # SECURITY: never list THROUGH a reparse point. A symlink or
-                # junction sitting under a cleanup location would otherwise
-                # expose its TARGET's contents as deletable paths (a link in
-                # %TEMP% pointing at Documents would delete the documents).
-                # The link itself is yielded so it is removed as a link.
-                if (os.path.isdir(loc) and not is_junction(loc)
-                        and not os.path.islink(loc)):
-                    try:
-                        for name in os.listdir(loc):
-                            if should_cancel and should_cancel():
-                                return
-                            path = os.path.join(loc, name)
-                            if is_windows_shell_state(path):
-                                continue
-                            # Same delete-safety gate clean() applies, so
-                            # the preview/measure never counts a target
-                            # that will be refused (folder targets under
-                            # protected folders, junctions into them, ...).
-                            if not is_safe_delete_target(
-                                    path, is_dir=(os.path.isdir(path)
-                                                  or is_junction(path))):
-                                continue
-                            yield None, path
-                    except OSError:
-                        pass
-                else:
-                    if (not is_windows_shell_state(loc)
-                            and is_safe_delete_target(
-                                loc, is_dir=(os.path.isdir(loc)
-                                             or is_junction(loc)))):
-                        yield None, loc
+                is_link = os.path.islink(path) or is_junction(path)
+                target_is_dir = os.path.isdir(path) or is_junction(path)
+                # Same delete-safety gate clean() applies, so the
+                # preview/measure never counts a target that will be
+                # refused (folder targets under protected folders,
+                # junctions into them, ...).
+                if not is_safe_delete_target(path, is_dir=target_is_dir):
+                    continue
+                yield path, target_is_dir, is_link
+            return
+        is_link = os.path.islink(loc) or is_junction(loc)
+        target_is_dir = os.path.isdir(loc) or is_junction(loc)
+        if is_safe_delete_target(loc, is_dir=target_is_dir):
+            yield loc, target_is_dir, is_link
 
     def _scan_rules(self, on_progress=None, should_cancel=None):
         """Scan winapp2-rule targets: measure each matched file/folder.
@@ -513,66 +543,30 @@ class CleanCategory:
             locs = self._locations_existing()
 
             def _scan_one_location(loc):
-                if should_cancel and should_cancel():
-                    return 0, 0
-                # Shell navigation state (Recent tree) is never measured
-                # nor cleaned: reporting a size that can never be freed
-                # would leave the category stuck at a non-zero value.
-                if is_windows_shell_state(loc):
-                    return 0, 0
-                # Strict reparse policy: a location reached through a link is
-                # not measured either (mirrors _iter_targets).
-                if safety_guard().path_has_reparse_ancestor(loc):
-                    return 0, 0
-                # SECURITY: reparse points are never walked (listing through
-                # a symlink/junction would measure its target's contents).
-                if (os.path.isdir(loc) and not is_junction(loc)
-                        and not os.path.islink(loc)):
-                    # Measure the SAME top-level set clean() deletes
-                    # (mirrors _iter_targets' plain branch, gate included),
-                    # so the analyzer never counts a target the safety
-                    # layer will refuse. No on_progress here: callbacks
-                    # would run on pool threads; the caller reports
-                    # progress per location.
-                    size = 0
-                    files = 0
+                # Same top-level target set clean() deletes (shared walk:
+                # _iter_location_targets), so the analyzer never counts a
+                # target the safety layer refuses. No on_progress here:
+                # callbacks would run on pool threads; the caller reports
+                # progress per location.
+                size = 0
+                files = 0
+                for path, target_is_dir, is_link in self._iter_location_targets(
+                        loc, should_cancel):
+                    if is_link:
+                        # A symlink/junction is removed as a link: it frees
+                        # no bytes and is not counted as a file.
+                        continue
                     try:
-                        names = os.listdir(loc)
+                        if target_is_dir:
+                            part_size, part_files = _fast_folder_stats(
+                                path, None, should_cancel)
+                        else:
+                            part_size, part_files = (os.path.getsize(path), 1)
                     except OSError:
-                        return 0, 0
-                    for name in names:
-                        if should_cancel and should_cancel():
-                            break
-                        path = os.path.join(loc, name)
-                        if is_windows_shell_state(path):
-                            continue
-                        if os.path.islink(path) or is_junction(path):
-                            continue  # never followed (matches the walk)
-                        try:
-                            if os.path.isdir(path):
-                                if not is_safe_delete_target(
-                                        path, is_dir=True):
-                                    continue
-                                part_size, part_files = _fast_folder_stats(
-                                    path, None, should_cancel)
-                            else:
-                                if not is_safe_delete_target(
-                                        path, is_dir=False):
-                                    continue
-                                part_size, part_files = (
-                                    os.path.getsize(path), 1)
-                        except OSError:
-                            continue
-                        size += part_size
-                        files += part_files
-                    return size, files
-                if not is_safe_delete_target(
-                        loc, is_dir=(os.path.isdir(loc) or is_junction(loc))):
-                    return 0, 0
-                loc_size = 0
-                with contextlib.suppress(OSError):
-                    loc_size = os.path.getsize(loc)
-                return loc_size, 1
+                        continue
+                    size += part_size
+                    files += part_files
+                return size, files
 
             results = _parallel_map(_scan_one_location, locs)
             total_size = 0

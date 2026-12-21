@@ -174,10 +174,10 @@ class DuplicatePage(QWidget):
         self.tree.clear()
         self.summary.setText(t("label.scanning"))
         self.info.setText("")
-        run_async(self, self._scan_worker, self._done, (folder,),
+        run_async(self, self._scan_worker, self._done,
                   on_error=self._scan_error)
 
-    def _scan_worker(self, folder):
+    def _scan_worker(self):
         """Run the scanner phases (size -> prehash -> full hash).
         Returns (groups, None); the second slot is kept for symmetry."""
         return self.host.scanner.scan(), None

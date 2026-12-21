@@ -83,3 +83,30 @@ def test_no_unreferenced_functions_or_methods():
         if name not in refs:
             dead.append(f"{kind} {path}:{lineno} {name}")
     assert dead == [], "unreferenced code in limpiapro/: " + "; ".join(dead)
+
+
+def _module_constants() -> list[tuple[str, int, str]]:
+    out = []
+    for path in _files("limpiapro"):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in tree.body:
+            if isinstance(node, ast.Assign):
+                targets = node.targets
+            elif isinstance(node, ast.AnnAssign):
+                targets = [node.target]
+            else:
+                continue
+            out.extend(
+                (str(path.relative_to(REPO)), node.lineno, target.id)
+                for target in targets
+                if isinstance(target, ast.Name) and target.id.isupper())
+    return out
+
+
+def test_no_unused_module_constants():
+    refs = _referenced_names()
+    dead = []
+    for path, lineno, name in _module_constants():
+        if name not in refs:
+            dead.append(f"const {path}:{lineno} {name}")
+    assert dead == [], "unused module constants: " + "; ".join(dead)

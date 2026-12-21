@@ -5,6 +5,30 @@ Todos los cambios notables de este proyecto se documentarán en este archivo.
 El formato está basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
+## [2.13.3] - 2026-12-20
+
+### Performance
+- **La puerta de borrado solo corre para candidatos que alguna regla casa**:
+  al agrupar el recorrido (2.13.1) `is_safe_delete_target` se evaluaba en cada
+  archivo recorrido, no solo en los que casaban la mascara, multiplicando las
+  llamadas y los `realpath` por directorio. Ahora mascara/ExclusionKey (checks
+  de cadena baratos) van primero y la puerta se consulta una vez por candidato
+  aceptado. Maquina real (17.910 objetivos): `list_files` 4.84 -> 1.74 s
+  (-64 %), `scan` 4.35 -> 1.84 s (-58 %), mismo recuento y tamano.
+
+### Changed (calidad)
+- **Un solo recorrido para categorias planas**: `_iter_location_targets` es
+  ahora la unica implementacion del conjunto objetivo por ubicacion; la usan
+  `_iter_targets` y `scan()`. Antes scan duplicaba el bucle a mano (con riesgo
+  de derivar de lo que clean() borra). Los enlaces sueltos se miden como
+  0 bytes / 0 archivos de forma uniforme.
+- `_scan_worker` de duplicados sin el parametro `folder` que no usaba.
+- `docs/AUDIT_LOG_ANALYSIS.md`: operaciones y categorias reales (`cleanup`,
+  `scan`, `uninstall`, `duplicates`, `drivers`).
+
+### Testing
+- `test_dead_code_scan.py` amplia la guardia a **constantes de modulo** sin uso.
+
 ## [2.13.2] - 2026-12-20
 
 ### Changed

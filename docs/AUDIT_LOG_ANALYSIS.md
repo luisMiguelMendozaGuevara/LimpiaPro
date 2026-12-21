@@ -27,8 +27,8 @@ Cada línea es un objeto JSON independiente (JSONL - JSON Lines):
 | Campo | Descripción |
 |-------|-------------|
 | `ts` | Timestamp ISO (YYYY-MM-DDTHH:MM:SS) |
-| `operation` | Tipo de operación: `cleanup`, `scan`, `preview`, `uninstall`, `startup`, `duplicates`, `tasks`, `processes`, `update` |
-| `category` | Categoría procesada: `chrome`, `temp`, `windows_update`, etc. |
+| `operation` | Tipo de operación: `cleanup`, `scan`, `uninstall`, `duplicates`, `drivers` |
+| `category` | Categoría procesada: `temp`, `browser`, `winapp`, `duplicates`, `leftovers`, `drivers`, etc. |
 | `action` | Acción específica: `delete`, `hash`, `detect`, `start`, `complete` |
 | `path` | Ruta del archivo/directorio afectado |
 | `result` | Resultado: `success`, `failed`, `skipped` |
