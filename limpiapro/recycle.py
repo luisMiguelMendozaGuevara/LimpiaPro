@@ -69,7 +69,8 @@ def _logical_drives():
     n = ctypes.windll.kernel32.GetLogicalDriveStringsW(len(buf), buf)
     if not n:
         return []
-    return _drives_from_buffer(buf[:n])
+    # Slice up to the returned length: `.value` stops at the first NUL.
+    return _drives_from_buffer("".join(buf[:n]))
 
 
 def _query_recycle_bin():
