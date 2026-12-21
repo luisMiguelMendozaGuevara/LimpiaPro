@@ -5,6 +5,15 @@ Todos los cambios notables de este proyecto se documentarán en este archivo.
 El formato está basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
+## [2.12.1] - 2026-12-21
+
+### Fixed
+- **Analisis automatico tras limpiar**: al terminar una limpieza la ventana
+  lanza un analisis completo en cuanto el controlador queda libre, asi que los
+  tamanos que se ven son los reales del disco (ficheros bloqueados que
+  sobreviven, temporales nuevos, reglas winapp2 que miden distinto) y no la
+  resta aproximada que se hacia en memoria.
+
 ## [2.12.0] - 2026-12-20
 
 ### Added
