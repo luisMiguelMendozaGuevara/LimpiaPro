@@ -5,6 +5,37 @@ Todos los cambios notables de este proyecto se documentarán en este archivo.
 El formato está basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
+## [2.13.1] - 2026-12-20
+
+### Performance
+- **Recorrido de reglas agrupado por raiz**: los FileKey que comparten raiz y
+  RECURSE (p. ej. 8 reglas sobre el mismo perfil de navegador) recorren el
+  arbol una sola vez y aplican todas sus mascaras/exclusiones al mismo
+  DirEntry. Medido en la maquina real (17.8k objetivos): `list_files` 4.08 ->
+  2.96 s, `scan` 4.41 -> 3.01 s, con el mismo recuento y tamano.
+- `_canon()` omite `expandvars` cuando no hay `%` en la ruta y las reglas con
+  varias mascaras se responden con una sola regex combinada en vez de un
+  generador de Python.
+
+### Fixed
+- **La firma Authenticode de la release no se ejecutaba**: `sign_binary()`
+  existia y las notas prometian que un certificado configurado firma los
+  artefactos, pero `build_executables()` nunca lo llamaba. Ahora firma los
+  tres exes (antes de los zips) y el instalador, y hay `docs/CODE_SIGNING.md`
+  con las variables de entorno y un test que lo fija.
+
+### Removed (codigo muerto)
+- `AuditLogger.analyze_errors`, `CleanCategory._match_re` y
+  `error_summary`, `CleanerAppProtocol`/`error_summary` en `contracts.py`,
+  `paths.get_shared_data_dir`, `drivers.scan_drivers`, `icons._qsize`,
+  `MainWindow.pages_dupes`, `CleanPage.update_after_scan`, constantes
+  `*_HOVER` de tema, atributos `patterns_lower`, `proc_data`, `delete_errors`,
+  `CleanCategory.errors` y 41 claves de traduccion sin uso.
+- `test_dead_code_stays_dead` amplia la lista de simbolos prohibidos y nuevo
+  `test_no_unused_translation_keys` impide que vuelvan claves huerfanas.
+- Docstrings actualizadas (entrada sin `--qt`, ventana sin pagina Inicio ni
+  Resultados, paquete de drivers F1/F2/F3).
+
 ## [2.13.0] - 2026-12-20
 
 ### Security

@@ -440,13 +440,6 @@ class MainWindow(QMainWindow):
         return self.controller.categories
 
     @property
-    def pages_dupes(self) -> DuplicatePage:
-        """The DuplicatePage instance."""
-        page = self._get_page("dupes")
-        assert isinstance(page, DuplicatePage), "page registry changed: 'dupes'"
-        return page
-
-    @property
     def log_page(self) -> LogPage:
         """The LogPage instance."""
         page = self._get_page("log")

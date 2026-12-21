@@ -281,10 +281,6 @@ class CleanPage(QWidget):
                 row.set_result(cat)
         self.update_total()
 
-    def update_after_scan(self, cat) -> None:
-        """Alias used by the app after each category scan."""
-        self.on_category_updated(cat.key)
-
     # ------------------------------------------------------------- state
 
     def on_busy(self, busy: bool) -> None:

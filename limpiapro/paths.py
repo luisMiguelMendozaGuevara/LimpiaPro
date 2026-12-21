@@ -12,12 +12,9 @@ Architecture Rationale:
 Directory Layout:
     - **User data** (cache, logs, settings): %LOCALAPPDATA%\\LimpiaPro
       This is per-user, writable, and isolated between users on the same machine.
-    - **Shared data** (global winapp2 rules): %ProgramData%\\LimpiaPro
-      This is machine-wide and accessible to all users.
 
 Functions:
     - get_user_data_dir(): Per-user writable directory for cache, logs, settings.
-    - get_shared_data_dir(): Machine-wide directory for shared resources.
     - get_logs_dir(): Writable directory for the error log (under user data).
     - get_cache_file(): Path of the scan results cache (under user data).
 """
@@ -49,28 +46,6 @@ def get_user_data_dir() -> str:
     override = os.environ.get("LIMPIAPRO_DATA_DIR")
     base = override or os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
     data_dir = base if override else os.path.join(base, "LimpiaPro")
-    with contextlib.suppress(OSError):
-        os.makedirs(data_dir, exist_ok=True)
-    return data_dir
-
-
-def get_shared_data_dir() -> str:
-    """Get the machine-wide directory for shared resources (winapp2.ini).
-    
-    This directory is accessible to all users on the machine and is used
-    for shared resources like the global winapp2.ini database.
-    
-    Returns:
-        str: Absolute path to the shared data directory.
-             Example: "C:\\ProgramData\\LimpiaPro"
-             
-    Notes:
-        - Uses %ProgramData% (e.g., C:\\ProgramData).
-        - Fallback: "C:\\ProgramData" if ProgramData is undefined.
-        - Directory creation: Silently ignores OSError if creation fails.
-    """
-    base = os.environ.get("PROGRAMDATA", r"C:\ProgramData")
-    data_dir = os.path.join(base, "LimpiaPro")
     with contextlib.suppress(OSError):
         os.makedirs(data_dir, exist_ok=True)
     return data_dir

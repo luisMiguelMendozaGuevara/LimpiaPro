@@ -4,9 +4,7 @@ This module defines Protocol classes (PEP 544 - Structural Subtyping)
 that serve as interfaces between the UI pages and the application core.
 
 Design Principles:
-1. Decoupling: Pages depend on Protocols, not concrete classes. This
-   allows the same page to work with different backends (e.g., legacy
-   Tkinter app vs modern PySide6 controller).
+1. Decoupling: Pages depend on Protocols, not concrete classes.
 2. Minimal Surface: Each Protocol exposes only the methods/attributes
    that the consumer actually needs, preventing tight coupling.
 3. Type Safety: Enables static type checkers (mypy, pyright) to verify
@@ -120,74 +118,5 @@ class CleanCategoryProtocol(Protocol):
 
         Returns:
             tuple: (removed_count, error_count, freed_bytes).
-        """
-        ...
-
-    def error_summary(self) -> dict[str, int]:
-        """Return a summary of deletion errors by category.
-
-        Returns:
-            dict: Mapping of error type (e.g., "access_denied") to count.
-        """
-        ...
-
-
-class CleanerAppProtocol(Protocol):
-    """Minimal host surface used by pages, not the whole application object.
-
-    This Protocol defines the interface that pages expect from their
-    host application (the "app" object passed to their __init__).
-
-    Implementations: MainWindow (ui/main_window.py)
-    """
-
-    # Attributes
-    busy: bool
-    categories: list[CleanCategoryProtocol]
-    scanner: Any
-
-    # Methods
-    def confirm_clean(self) -> None:
-        """Trigger the confirmation dialog and initiate cleaning."""
-        ...
-
-    def load_winapp_rules(self) -> None:
-        """Load and parse the winapp2.ini file."""
-        ...
-
-    def preview_clean(self) -> None:
-        """Collect preview file lists for selected categories."""
-        ...
-
-    def request_cancel(self) -> None:
-        """Request cancellation of the current background operation."""
-        ...
-
-    def update_total(self) -> None:
-        """Recalculate and display the total size/files to clean."""
-        ...
-
-    def log(self, msg: str) -> None:
-        """Append a message to the application log.
-
-        Args:
-            msg: The log message string.
-        """
-        ...
-
-    def set_status(self, text: str) -> None:
-        """Update the status bar text.
-
-        Args:
-            text: The status message to display.
-        """
-        ...
-
-    def set_busy(self, value: bool, mode: str = "determinate") -> None:
-        """Set the application's busy state.
-
-        Args:
-            value: True to show busy state (progress bar), False to hide.
-            mode: "determinate" (known progress) or "indeterminate" (unknown).
         """
         ...

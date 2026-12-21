@@ -199,8 +199,11 @@ def _canon(path: str) -> str:
     Returns:
         str: Canonical lowercased backslash-separated form of `path`.
     """
-    return os.path.normcase(os.path.normpath(
-        os.path.expandvars(path))).lower().replace("/", "\\")
+    if "%" in path:
+        # Most paths carry no %ENV% token; expandvars is a measurable share
+        # of the per-directory verdict cost.
+        path = os.path.expandvars(path)
+    return os.path.normcase(os.path.normpath(path)).lower().replace("/", "\\")
 
 
 # Canonical Recent tree root, computed lazily once and reset by

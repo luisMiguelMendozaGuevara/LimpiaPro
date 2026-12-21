@@ -5,7 +5,6 @@ STRINGS = {
     # ------------------------------------------------------- common
     "ui.continue_q": "Continue?",
     "btn.refresh": "Refresh",
-    "label.calculating": "calculating...",
     "label.scanning": "Scanning...",
     "status.ready": "Ready",
     "msg.error_simple": "Error: {exc}",
@@ -15,7 +14,6 @@ STRINGS = {
     "col.size": "Size",
     "col.status": "Status",
     "col.command": "Command",
-    "col.user": "User",
     "msg.recycle_emptied": "Recycle bin emptied.",
     # ------------------------------------------------------- app
     "app.window_subtitle": "System cleaner",
@@ -70,8 +68,6 @@ STRINGS = {
     "drivers.status_installed": "Installed",
     "drivers.status_reverted": "Reverted",
     "drivers.reboot_confirm": "A restart is required to finish. Restart now?",
-    "theme.dark": "Dark mode",
-    "theme.light": "Light mode",
     "log.started_admin": "{app} {ver} started. (administrator)",
     "log.started_no_admin": "{app} {ver} started. (no admin)",
     "status.analyzing": "Analyzing system...",
@@ -79,35 +75,20 @@ STRINGS = {
     "status.analysis_done": "Analysis complete",
     "status.analyze_cancelled": "Analysis cancelled",
     "status.cached": "Cached results from {age} ago - use Analyze to refresh",
-    "log.analyze_cancelled": "Analysis cancelled by the user.",
     "status.cleaning": "Cleaning...",
     "status.clean_done": "Cleanup finished - {size} freed",
     "status.clean_cancelled": "Cleanup cancelled",
-    "log.clean_cancelled": "Cleanup cancelled by the user.",
     "log.total_freed": "Total freed: {size}",
     "dialog.winapp_title": "Select winapp2 rules file",
     "dialog.winapp_filter": "winapp2.ini",
     "dialog.all_files": "All files",
     "log.winapp_loaded": "winapp2 rules loaded: {n} applications from {path}",
     "status.winapp_loaded": "{n} applications with rules loaded",
-    "log.winapp_none": "No valid rules were detected in the selected file.",
-    "msg.winapp_none": ("No valid rules detected (or no program matches "
-                        "the Detect= conditions)."),
     "status.winapp_error": "Error loading winapp2 rules",
     "msg.winapp_error": "Error parsing the winapp2 rules:\n{exc}",
     "log.cleaning_cat": "Cleaning: {label} ...",
     "log.recycle_line": "  Recycle bin: {msg}",
     "log.cat_cleaned": "  Removed {n} items, {e} errors ({size} freed).",
-    "msg.clean_detail_base": ("Temporary files, caches and history will "
-                              "be permanently deleted.\n"
-                              "RECOMMENDATION: close your browsers "
-                              "(Chrome, Edge, Firefox, etc.) before "
-                              "cleaning to avoid errors.\n"),
-    "msg.clean_detail_recycle": "\nWARNING: the RECYCLE BIN will be emptied.\n",
-    "msg.clean_detail_admin": ("\nNOTE: administrator rights are required "
-                               "to clean system files.\n"),
-    "msg.clean_confirm": ("The following will be cleaned:\n{names}\n\n"
-                          "Estimated size: {size}\n\n{detail}\nContinue?"),
     "msg.clean_confirm_heading": "{n} categories will be cleaned ({size})",
     "msg.clean_confirm_sub": ("Files will be permanently deleted. Use "
                               "Preview to review the list before "
@@ -134,14 +115,6 @@ STRINGS = {
     "preview.recycle_section": "== {label}: recycle bin will be emptied ==",
     "preview.section": "== {label} ({shown} shown of {total} detected) ==",
     "msg.preview_error": "Error collecting the preview:\n{exc}",
-    "log.error_kind": "    {n} -> {kind}",
-    "errk.in_use": "file in use",
-    "errk.access_denied": "access denied",
-    "errk.not_found": "disappeared during the scan",
-    "errk.readonly": "read-only file",
-    "errk.dir_not_empty": "directory not empty",
-    "errk.safety": "blocked by the delete safety policy",
-    "errk.other": "other",
     # ------------------------------------------------------- clean page
     "clean.title": "System cleanup",
     "clean.subtitle": ("Choose what you want to clean. Nothing is deleted "
@@ -163,34 +136,8 @@ STRINGS = {
     "clean.recycle_empty": "recycle bin empty",
     "clean.is_clean": "clean",
     "clean.n_files": "{n} files",
-    "clean.safety_note": ("Deletion goes through the central safety "
-                          "policy (SafetyGuard): protected folders "
-                          "(Documents, Desktop, Downloads, ...) and "
-                          "their subfolders are never deleted."),
     # ------------------------------------------------------- qt UI
-    "nav.home": "Home",
-    "nav.results": "Results",
     "nav.settings": "Settings",
-    "home.title": "Welcome to LimpiaPro",
-    "home.subtitle": "Analyze your system and free up space safely.",
-    "home.stat_junk": "Junk found",
-    "home.stat_categories": "Categories",
-    "home.stat_status": "Last analysis",
-    "home.stat_files": "{n} files detected",
-    "home.btn_analyze": "Analyze now",
-    "home.btn_go_clean": "Go to Cleaning",
-    "home.btn_go_results": "View Results",
-    "home.safety_note": ("Safety: cleaning goes through SafetyGuard. "
-                         "Personal folders (Documents, Desktop, "
-                         "Downloads, Pictures, Music, Videos) and their "
-                         "subfolders can never be deleted."),
-    "results.title": "Results",
-    "results.subtitle": "Per-category detail and final clean outcome.",
-    "results.col_files": "Files",
-    "results.summary": ("Cleaning finished: {freed} freed, {removed} "
-                        "items, {errors} errors."),
-    "results.empty": "No results yet. Run an analysis first.",
-    "results.btn_go_clean": "Go to Cleaning",
     "settings.title": "Settings",
     "settings.subtitle": "Application preferences.",
     "settings.group_appearance": "Appearance",
@@ -212,7 +159,6 @@ STRINGS = {
     "settings.cache": "Cache",
     "settings.logs": "Logs",
     "settings.data_dir": "User data",
-    "settings.group_about": "About",
     "settings.saved": "Saved.",
     # ------------------------------------------------------- categories
     "cat.temp.label": "System temporary files",
@@ -243,7 +189,6 @@ STRINGS = {
     # ------------------------------------------------------- widgets
     "msg.select_one": "Select an item in the list.",
     "msg.select_one_error": "Error: could not locate the selected item.",
-    "msg.select_many_error": "Error: could not locate the selection.",
     # ------------------------------------------------------- log page
     "logpage.title": "Activity log",
     # ------------------------------------------------------- startup page

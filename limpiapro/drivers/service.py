@@ -27,8 +27,3 @@ class DriverService:
         updates.sort(key=lambda u: (
             not u.is_critical, u.device.lower(), u.version.lower()))
         return updates
-
-
-def scan_drivers() -> list[DriverUpdate]:
-    """Atajo para workers: una instancia nueva por escaneo."""
-    return DriverService().scan()

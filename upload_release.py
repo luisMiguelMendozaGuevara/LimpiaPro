@@ -210,13 +210,18 @@ def build_executables() -> None:
         if not exe.exists():
             raise RuntimeError(f"PyInstaller did not create {exe}")
         _run([str(exe), "--smoke-test"])
+        # Authenticode when a certificate is configured (no-op otherwise).
+        # Runs before the zips are built so the signed bytes are what ships.
+        sign_binary(exe)
     portable_zip = _zip_portable()
     print(f"Portable zipped: {portable_zip} "
           f"({portable_zip.stat().st_size} bytes)")
     single_zip = _zip_single_exe()
     print(f"Single-file zipped: {single_zip} "
           f"({single_zip.stat().st_size} bytes)")
-    _build_installer()
+    installer = _build_installer()
+    if installer is not None:
+        sign_binary(installer)
     checksums = _write_checksums([p for p in release_assets()
                                   if p.exists() and p != CHECKSUMS])
     print(f"Checksums written: {checksums}")

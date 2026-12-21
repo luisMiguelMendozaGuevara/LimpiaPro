@@ -1,5 +1,7 @@
 """Tests for the i18n module: language detection and the t() contract."""
 
+from pathlib import Path
+
 import pytest
 
 from limpiapro import i18n
@@ -161,3 +163,45 @@ def test_system_locale_name_env_precedence(monkeypatch):
     assert i18n._system_locale_name() == "de_DE"
     monkeypatch.delenv("LC_MESSAGES", raising=False)
     assert i18n._system_locale_name() == "fr_FR"
+
+
+def test_no_unused_translation_keys():
+    """Every key in the string tables must be reachable from the UI code.
+
+    Any string literal in the package counts as a use (keys are also passed
+    around through tables like _NAV or resolved by helper functions), and
+    dynamic keys built from a prefix (`t('kind.' + kind)`,
+    `t(f"drivers.block.{key}")`) exempt their prefix.
+    """
+    import ast
+
+    from limpiapro.i18n import _STRINGS
+
+    root = Path(__file__).resolve().parent.parent
+    used: set[str] = set()
+    prefixes: set[str] = set()
+    for py in (root / "limpiapro").rglob("*.py"):
+        rel = py.relative_to(root).as_posix()
+        if rel.startswith("limpiapro/i18n/") or "__pycache__" in rel:
+            continue
+        tree = ast.parse(py.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                used.add(node.value)
+            elif (isinstance(node, ast.Call)
+                  and isinstance(node.func, ast.Name)
+                  and node.func.id == "t" and node.args):
+                arg = node.args[0]
+                if isinstance(arg, ast.JoinedStr):
+                    prefixes.add("".join(v.value for v in arg.values
+                                         if isinstance(v, ast.Constant)))
+                elif (isinstance(arg, ast.BinOp)
+                      and isinstance(arg.left, ast.Constant)
+                      and isinstance(arg.left.value, str)):
+                    prefixes.add(arg.left.value)
+
+    dead = sorted(
+        key for table in _STRINGS.values() for key in table
+        if key not in used
+        and not any(key.startswith(prefix) for prefix in prefixes if prefix))
+    assert dead == [], f"unused translation keys: {dead}"

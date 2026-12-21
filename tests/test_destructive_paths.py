@@ -168,7 +168,7 @@ def test_failed_folder_delete_records_the_root_error_once(tmp_path, monkeypatch)
 
     Regression: the root was removed with _safe_rmdir when its scandir
     iterator drained AND again after the walk, duplicating its DeleteError
-    records in the audit log and in error_summary().
+    records in the audit log and in the category's delete_errors.
     """
     from limpiapro import utils as utils_mod
 

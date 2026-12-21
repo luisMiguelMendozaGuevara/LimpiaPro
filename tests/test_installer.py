@@ -145,3 +145,71 @@ def test_installer_version_is_injected_not_hardcoded():
     assert '#define AppVersion "0.0.0"' in text
     assert "AppVersion={#AppVersion}" in text
     assert "Updating version info" not in text  # not a compiled output
+
+
+def test_build_executables_signs_every_artifact(monkeypatch, tmp_path):
+    """The signing hook must be wired into the release build.
+
+    Regression: sign_binary() existed (and the release notes promised that a
+    configured certificate signs the artifacts) but build_executables never
+    called it, so a configured certificate did nothing.
+    """
+    import importlib
+    import sys
+
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    upload_release = importlib.import_module("upload_release")
+
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    exe1 = dist / "LimpiaPro.exe"
+    exe2 = dist / "LimpiaProDebug.exe"
+    portable_dir = dist / "LimpiaProPortable"
+    portable_exe = portable_dir / "LimpiaPro.exe"
+    installer = dist / "LimpiaProSetup.exe"
+    checksums = dist / "SHA256SUMS.txt"
+
+    monkeypatch.setattr(upload_release, "ASSETS", (exe1, exe2))
+    monkeypatch.setattr(upload_release, "PORTABLE_DIR", portable_dir)
+    monkeypatch.setattr(upload_release, "PORTABLE_ZIP", dist / "LimpiaProPortable.zip")
+    monkeypatch.setattr(upload_release, "SINGLE_ZIP", dist / "LimpiaPro.zip")
+    monkeypatch.setattr(upload_release, "INSTALLER", installer)
+    monkeypatch.setattr(upload_release, "CHECKSUMS", checksums)
+
+    spec_to_exe = {
+        "LimpiaPro.spec": exe1,
+        "LimpiaProDebug.spec": exe2,
+        "LimpiaProPortable.spec": portable_exe,
+    }
+
+    def fake_run(args, *, check=True):
+        if "-m" in args and "PyInstaller" in args:
+            target = spec_to_exe[args[-1]]
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(b"built")
+        return None
+
+    signed = []
+    monkeypatch.setattr(upload_release, "_run", fake_run)
+
+    def fake_zip_portable():
+        path = dist / "LimpiaProPortable.zip"
+        path.write_bytes(b"zip")
+        return path
+
+    def fake_zip_single():
+        path = dist / "LimpiaPro.zip"
+        path.write_bytes(b"zip")
+        return path
+
+    monkeypatch.setattr(upload_release, "_zip_portable", fake_zip_portable)
+    monkeypatch.setattr(upload_release, "_zip_single_exe", fake_zip_single)
+    monkeypatch.setattr(upload_release, "_build_installer", lambda: installer)
+    monkeypatch.setattr(upload_release, "_write_checksums", lambda paths: checksums)
+    monkeypatch.setattr(upload_release, "sign_binary",
+                        lambda path: signed.append(Path(path)) or True)
+
+    upload_release.build_executables()
+
+    assert signed == [exe1, exe2, portable_exe, installer]

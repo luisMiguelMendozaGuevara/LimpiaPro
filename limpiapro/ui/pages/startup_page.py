@@ -517,7 +517,6 @@ class StartupPage(QWidget):
             ],
         )
         lay.addWidget(self.proc_tree, 1)
-        self.proc_data = []
         return tab
 
     def refresh_processes(self) -> None:
@@ -535,7 +534,6 @@ class StartupPage(QWidget):
 
     def _refresh_processes_done(self, procs) -> None:
         self.host.set_busy(False)
-        self.proc_data = procs
         search = self.proc_search.text().strip().lower()
         specs = []
         count = 0

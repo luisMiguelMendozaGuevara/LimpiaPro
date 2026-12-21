@@ -28,7 +28,6 @@ from .i18n import t
 from .safety import is_windows_shell_state, safety_guard
 from .utils import (
     PROGRESS_DELETE,
-    DeleteError,
     _delete_measured,
     _fast_folder_stats,
     _iter_tree_files,
@@ -171,8 +170,6 @@ class CleanCategory:
         self.is_rule_based = False
         self.size = 0
         self.files = 0
-        self.errors = 0
-        self.delete_errors = []
         # SNAPSHOT INTEGRITY (P0-3): This holds the immutable list of targets
         # collected by list_files(). clean() uses this snapshot to ensure it
         # deletes exactly what the preview showed, preventing race conditions
@@ -194,27 +191,6 @@ class CleanCategory:
             out.extend(h for h in glob_like(os.path.expandvars(loc))
                        if os.path.exists(h))
         return out
-
-    @staticmethod
-    def _match_re(name: str, patterns_re) -> bool:
-        """Case-insensitive filename match against precompiled regexes.
-        
-        Args:
-            name (str): Filename to match (e.g., "cache.tmp").
-            patterns_re (tuple[re.Pattern]): Precompiled regex patterns from
-                                             fnmatch.translate(). Empty tuple
-                                             matches everything (wildcard "*").
-                                             
-        Returns:
-            bool: True if the filename matches any pattern, or if patterns_re is empty.
-            
-        Notes:
-            - Empty pattern lists match everything (equivalent to wildcard "*").
-            - Patterns are precompiled for performance (avoiding repeated fnmatch calls).
-        """
-        if not patterns_re:
-            return True
-        return any(rx.match(name) for rx in patterns_re)
 
     def _rule_roots(self):
         """Yield (rule, existing_root) pairs for each winapp2 rule.
@@ -251,20 +227,71 @@ class CleanCategory:
             if os.path.exists(root) and not is_junction(root):
                 yield rule, root
 
+    def _rule_groups(self):
+        """Group the active rules by (root, recurse) so each tree is walked once.
+
+        winapp2.ini repeats the same root across rules (a browser profile dir
+        carries a dozen FileKeys). Walking it once per rule re-traversed the
+        same tree N times; the group keeps every rule (each with its own
+        masks/exclusions) applied to the single walk.
+
+        Returns:
+            list[tuple[str, bool, list]]: (root, recurse, rules) in the order
+            the roots appear in the rule set.
+        """
+        buckets: dict[tuple[str, bool], list] = {}
+        order: list[tuple[str, bool]] = []
+        for rule, root in self._rule_roots():
+            key = (root, bool(rule.recurse))
+            bucket = buckets.get(key)
+            if bucket is None:
+                bucket = []
+                buckets[key] = bucket
+                order.append(key)
+            bucket.append(rule)
+        return [(root, recurse, buckets[(root, recurse)])
+                for root, recurse in order]
+
+    def _iter_group_targets(self, group, should_cancel=None):
+        """Yield (rule, path, entry) for every target of a (root, rules) group.
+
+        Single source of truth for the rule-based walk: the safety gate runs
+        once per walked candidate (it does not depend on the rule), then each
+        rule of the group applies its masks and ExcludeKeys to the same
+        DirEntry. `entry` is the DirEntry from the shared traversal (the scan
+        reuses its stat for free) or None when the root itself is a file.
+
+        Args:
+            group (tuple): (root, recurse, rules) from _rule_groups().
+            should_cancel (callable, optional): Cooperative cancellation.
+
+        Yields:
+            tuple: (WinAppRule, path, os.DirEntry | None).
+        """
+        root, recurse, rules = group
+        if os.path.isfile(root):
+            if not is_safe_delete_target(root, is_dir=False):
+                return
+            name = os.path.basename(root)
+            for rule in rules:
+                if rule.matches_name(name) and not rule.is_excluded(root):
+                    yield rule, root, None
+            return
+        # One scandir traversal per group (never into junctions); DirEntry
+        # carries the stat, so the scan can reuse it.
+        for entry in _iter_tree_files(root, should_cancel, recurse=recurse):
+            if not is_safe_delete_target(entry.path, is_dir=False):
+                continue
+            for rule in rules:
+                if (rule.matches_name(entry.name)
+                        and not rule.is_excluded(entry.path)):
+                    yield rule, entry.path, entry
+
     def _iter_root_targets(self, rule, root, should_cancel=None):
         """Yield (path, entry) targets for ONE (rule, root) pair.
 
-        Single source of truth for the winapp2 match/exclude logic (O3):
-        _iter_targets (preview/snapshot) and _scan_rules (measurement)
-        used to duplicate the mask-match + ExcludeKey check, which let
-        them drift apart. `entry` is the DirEntry from the shared
-        traversal (so the scan can stat for free) or None when the root
-        itself is the target file.
-
-        Every candidate also passes the delete-safety gate here (not only
-        at deletion time): the analyzer/preview must never advertise a
-        file the safety layer will refuse (e.g. System32 logs, loose
-        C:\\Windows files), or the user sees "files that are not deleted".
+        Per-rule view of the same walk `_iter_group_targets` does for a whole
+        group; kept for callers/tests that exercise a single rule in isolation.
 
         Args:
             rule (WinAppRule): Rule whose masks/exclusions apply.
@@ -274,47 +301,35 @@ class CleanCategory:
         Yields:
             tuple[str, os.DirEntry | None]: (target_path, dir_entry_or_None).
         """
-        if os.path.isfile(root):
-            if (rule.matches_name(os.path.basename(root))
-                    and not rule.is_excluded(root)
-                    and is_safe_delete_target(root, is_dir=False)):
-                yield root, None
-            return
-        # One scandir traversal per root (never into junctions);
-        # DirEntry carries the stat, so the scan can reuse it.
-        for entry in _iter_tree_files(root, should_cancel,
-                                      recurse=rule.recurse):
-            if (rule.matches_name(entry.name)
-                    and not rule.is_excluded(entry.path)
-                    and is_safe_delete_target(entry.path, is_dir=False)):
-                yield entry.path, entry
+        for _rule, path, entry in self._iter_group_targets(
+                (root, bool(rule.recurse), [rule]), should_cancel):
+            yield path, entry
 
-    def _walk_rule_root(self, pair, should_cancel=None):
-        """Materialize the targets of ONE (rule, root) pair.
+    def _walk_rule_group(self, group, should_cancel=None):
+        """Materialize the targets of ONE (root, rules) group.
 
         Used by the parallel walk of list_files()/_collect(): the per-file
-        match/exclude/gate logic is still _iter_root_targets (single source
-        of truth), only the root traversal is spread across the pool.
+        match/exclude/gate logic is still _iter_group_targets (single source
+        of truth), only the group traversal is spread across the pool.
 
         Args:
-            pair (tuple): (WinAppRule, root) as yielded by _rule_roots().
+            group (tuple): (root, recurse, rules) from _rule_groups().
             should_cancel (callable, optional): Cooperative cancellation.
 
         Returns:
-            list[tuple]: (rule, path) pairs for this root, in walk order.
+            list[tuple]: (rule, path) pairs for this group, in walk order.
         """
-        rule, root = pair
-        return [(rule, path) for path, _entry in
-                self._iter_root_targets(rule, root, should_cancel)]
+        return [(rule, path) for rule, path, _entry in
+                self._iter_group_targets(group, should_cancel)]
 
     def _collect_rule_targets(self, should_cancel=None):
-        """All (rule, path) targets of the rule set, roots walked in parallel.
+        """All (rule, path) targets of the rule set, groups walked in parallel.
 
-        The preview, the snapshot and the direct clean walk the same roots;
-        walking them one after another took 13 s for the bundled winapp2.ini
-        on a 4-thread pool, so the roots are spread across _parallel_map
-        (Lote D7 pattern) and concatenated in rule order (deterministic
-        result: identical to the sequential _iter_targets walk).
+        The preview, the snapshot and the direct clean walk the same trees;
+        walking them one after another took 13 s for the bundled winapp2.ini,
+        so the (root, recurse) groups are spread across _parallel_map (Lote D7
+        pattern) and concatenated in group order (deterministic result:
+        identical to the sequential _iter_targets walk).
 
         Args:
             should_cancel (callable, optional): Cooperative cancellation.
@@ -322,14 +337,15 @@ class CleanCategory:
         Returns:
             list[tuple]: (rule, path) targets.
         """
-        pairs = list(self._rule_roots())
-        if not pairs:
+        groups = self._rule_groups()
+        if not groups:
             return []
-        if len(pairs) == 1:
-            chunks = [self._walk_rule_root(pairs[0], should_cancel)]
+        if len(groups) == 1:
+            chunks = [self._walk_rule_group(groups[0], should_cancel)]
         else:
             chunks = _parallel_map(
-                lambda pair: self._walk_rule_root(pair, should_cancel), pairs)
+                lambda group: self._walk_rule_group(group, should_cancel),
+                groups)
         out = []
         for chunk in chunks:
             if chunk:  # a crashed worker yields None from _parallel_map
@@ -363,11 +379,11 @@ class CleanCategory:
             - Junctions: Never descended into (handled by _iter_tree_files).
         """
         if self.rules:
-            for rule, root in self._rule_roots():
+            for group in self._rule_groups():
                 if should_cancel and should_cancel():
                     return
-                for path, _entry in self._iter_root_targets(
-                        rule, root, should_cancel):
+                for rule, path, _entry in self._iter_group_targets(
+                        group, should_cancel):
                     yield rule, path
         else:
             for loc in self._locations_existing():
@@ -413,27 +429,27 @@ class CleanCategory:
         """Scan winapp2-rule targets: measure each matched file/folder.
 
         Categories are scanned one at a time by the controller worker;
-        the ROOTS inside each category are walked in parallel through
-        _parallel_map (Lote D7) — multi-root categories (browser caches,
-        winapp2 FileKeys) overlap their directory traversal, and the
-        per-root results are summed deterministically in rule order.
-        File sizes come from the DirEntry stat of the shared traversal,
-        so no extra stat syscall is paid per file.
+        the (root, recurse) GROUPS inside each category are walked in
+        parallel through _parallel_map (Lote D7) — multi-root categories
+        (browser caches, winapp2 FileKeys) overlap their directory traversal,
+        and the per-group results are summed deterministically in group
+        order. File sizes come from the DirEntry stat of the shared
+        traversal, so no extra stat syscall is paid per file.
 
         Args:
             on_progress (callable, optional): Function called with the
                                               running file count after each
-                                              root completes.
+                                              group completes.
             should_cancel (callable, optional): Zero-argument function that
                                                 returns True to stop scanning.
-                                                Checked by every root worker
+                                                Checked by every group worker
                                                 and between entries.
 
         Returns:
             int: Total size in bytes of all matched targets.
 
         Notes:
-            - Parallel roots (D7): each (rule, root) pair is scanned in a
+            - Parallel groups (D7): each (root, rules) group is scanned in a
               pool worker; workers never touch shared state, they return
               (size, files) pairs that the caller accumulates.
             - Cancellation: workers return partial counts early; results
@@ -442,24 +458,23 @@ class CleanCategory:
               _parallel_map and contributes nothing; OSError on individual
               files is silently ignored inside the worker.
         """
-        pairs = list(self._rule_roots())
+        groups = self._rule_groups()
 
-        def _scan_one_root(pair):
-            rule, root = pair
-            root_size = 0
-            root_files = 0
-            for path, entry in self._iter_root_targets(rule, root,
-                                                       should_cancel):
+        def _scan_one_group(group):
+            group_size = 0
+            group_files = 0
+            for _rule, path, entry in self._iter_group_targets(
+                    group, should_cancel):
                 if entry is not None:
                     with contextlib.suppress(OSError):
-                        root_size += entry.stat().st_size
+                        group_size += entry.stat().st_size
                 else:
                     with contextlib.suppress(OSError):
-                        root_size += os.path.getsize(path)
-                root_files += 1
-            return root_size, root_files
+                        group_size += os.path.getsize(path)
+                group_files += 1
+            return group_size, group_files
 
-        results = _parallel_map(_scan_one_root, pairs)
+        results = _parallel_map(_scan_one_group, groups)
         # O1-lite: accumulate LOCALLY and commit once. The worker thread
         # used to mutate self.size/self.files after every root while the
         # UI thread read them concurrently; now the UI only ever sees the
@@ -719,7 +734,6 @@ class CleanCategory:
 
         lock = threading.Lock()
         state = {"removed": 0, "errors": 0, "freed": 0, "done": 0}
-        error_detail: list[DeleteError] = []
 
         def _delete_one(target):
             if should_cancel and should_cancel():
@@ -759,7 +773,6 @@ class CleanCategory:
                 # Freed bytes are real even on a partial delete: a folder
                 # whose locked file survived still freed the rest.
                 state["freed"] += size
-                error_detail.extend(errors)
                 done, freed = state["done"], state["freed"]
             # Chunked progress so the GUI is not flooded with after(0, ...).
             if on_progress and target_bytes > 0 and done % PROGRESS_DELETE == 0:
@@ -776,9 +789,6 @@ class CleanCategory:
             # protected root even if it asks for REMOVESELF.
             for root in remove_roots:
                 if not is_safe_delete_target(root):
-                    error_detail.append(DeleteError(
-                        path=root, operation="rmdir", kind="safety",
-                        message="REMOVESELF refused by delete safety policy"))
                     state["errors"] += 1
                     continue
                 try:
@@ -804,25 +814,7 @@ class CleanCategory:
         # the cache with files=1, so only clear it when nothing is left.
         if self.size == 0:
             self.files = 0
-        self.errors = errors
-        self.delete_errors = error_detail
         return removed, errors, freed
-
-    def error_summary(self) -> dict[str, int]:
-        """Count deleted-path failures per kind (for the UI/log report).
-        
-        Returns:
-            dict[str, int]: Mapping of error kind (e.g., "access_denied", "in_use")
-                           to count of occurrences.
-                           
-        Notes:
-            - Error kinds are defined in utils._classify_error().
-            - Used by the UI to display a breakdown of deletion failures.
-        """
-        out: dict[str, int] = {}
-        for e in getattr(self, "delete_errors", []):
-            out[e.kind] = out.get(e.kind, 0) + 1
-        return out
 
 
 def build_categories(load_winapp: bool = True):

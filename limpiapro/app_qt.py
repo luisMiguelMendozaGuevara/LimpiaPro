@@ -1,7 +1,7 @@
-"""PySide6 entry point (limpiador.py --qt).
+"""PySide6 entry point (limpiador.py).
 
-This module is the bootstrap for the modern PySide6-based user interface.
-It mirrors the legacy bootstrap in app.py with the following responsibilities:
+This module is the bootstrap for the PySide6 user interface (the only
+interface: the legacy CustomTkinter app was removed). Responsibilities:
 
 1. **UAC Elevation**: Re-launches the application with administrator privileges
    if not already elevated. If the user declines UAC, the app continues without
@@ -10,8 +10,8 @@ It mirrors the legacy bootstrap in app.py with the following responsibilities:
 2. **Application Initialization**: Creates the QApplication, sets metadata
    (name, version, icon), applies the theme, and shows the main window.
 
-3. **Smoke Testing**: Supports --smoke-test flag for CI/CD to verify the
-   application graph can be built without a window.
+3. **Smoke Testing**: Supports --smoke-test (build the app graph without a
+   window) and --drivers-scan (print the Windows Update driver count).
 
 Architecture Notes:
     - Worker threads come from the controller, so the UI thread only renders.
@@ -20,7 +20,7 @@ Architecture Notes:
       in the controller to keep the UI responsive.
 
 Entry Points:
-    - `main()`: Primary entry point called from limpiador.py when --qt is specified.
+    - `main()`: Primary entry point called from limpiador.py.
     - `_maybe_elevate()`: Internal helper for UAC elevation.
 """
 

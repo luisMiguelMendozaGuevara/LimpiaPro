@@ -136,12 +136,17 @@ def test_pyproject_version_matches_app_version():
 
 
 def test_dead_code_stays_dead():
-    """Guards for the E1.3/E1.4 removals: the dead service, the legacy
-    dialog, the compatibility shim and the unused constant must not come
-    back (nothing references them anymore)."""
+    """Guards for the E1.3/E1.4 and 2.13.1 removals: the dead service, the
+    legacy dialog, the compatibility shim, the unused constant and the
+    orphaned helpers must not come back (nothing references them anymore)."""
     self_path = Path(__file__).resolve()
     forbidden = ["CleanupService", "confirm_destructive",
-                 "PROGRESS_RULES", "ui.widgets"]
+                 "PROGRESS_RULES", "ui.widgets",
+                 # 2.13.1 dead-code sweep
+                 "CleanerAppProtocol", "get_shared_data_dir", "scan_drivers",
+                 "analyze_errors", "error_summary", "_match_re",
+                 "update_after_scan", "pages_dupes", "_qsize",
+                 "ORANGE_HOVER", "GREEN_HOVER", "RED_HOVER"]
     offenders: list[str] = []
     for base in ("limpiapro", "tests"):
         for py in (REPO / base).rglob("*.py"):

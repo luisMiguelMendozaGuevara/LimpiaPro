@@ -247,17 +247,18 @@ class WinAppRule:
         root (str): Root path to scan (may contain %ENV% variables).
         recurse (bool): If True, scan subdirectories recursively.
         patterns (tuple[str]): Tuple of mask patterns (e.g., ("*.tmp", "*.log")).
-        patterns_lower (tuple[str]): Lowercase versions of patterns for fast matching.
         _patterns_re (tuple[re.Pattern] | None): Lazy-compiled regex patterns.
+        _combined_re (re.Pattern | None): Single lazy regex covering every mask
+            (one C-level match per candidate in the scan hot loop).
         remove_self (bool): If True, remove the root folder if empty after cleaning.
         excludes (tuple[ExcludeKey]): Tuple of ExcludeKey objects from the section.
     """
 
     __slots__ = (
+        "_combined_re",
         "_patterns_re",
         "excludes",
         "patterns",
-        "patterns_lower",
         "recurse",
         "remove_self",
         "root",
@@ -278,8 +279,8 @@ class WinAppRule:
         self.root = root
         self.recurse = recurse
         self.patterns = tuple(patterns)
-        self.patterns_lower = tuple(p.lower() for p in self.patterns)
         self._patterns_re = None
+        self._combined_re = None
         self.remove_self = remove_self
         self.excludes = tuple(excludes)
 
@@ -304,8 +305,9 @@ class WinAppRule:
         """True when `name` matches any mask of this rule.
 
         Fast paths for the scan hot loop (called once per walked file): the
-        DOS "*.*" mask (normalized to "*") matches everything and a single
-        mask avoids the generator/any() overhead of a one-element loop.
+        DOS "*.*" mask (normalized to "*") matches everything, and a single
+        combined regex answers multi-mask rules in one C-level match instead
+        of a Python generator over N patterns.
 
         Args:
             name: File name (no directory part).
@@ -315,10 +317,21 @@ class WinAppRule:
         """
         if self.patterns == ("*",):
             return True
-        res = self.patterns_re
-        if len(res) == 1:
-            return res[0].match(name) is not None
-        return any(rx.match(name) is not None for rx in res)
+        rx = self._pattern_matcher()
+        return rx.match(name) is not None
+
+    def _pattern_matcher(self):
+        """One compiled regex covering every mask (lazy, cached)."""
+        if self._combined_re is None:
+            if len(self.patterns) == 1:
+                res = self.patterns_re
+                self._combined_re = res[0]
+            else:
+                # fnmatch.translate keeps its own \Z anchor per branch, so
+                # an alternation of translated masks is exact.
+                source = "|".join(fnmatch.translate(p) for p in self.patterns)
+                self._combined_re = re.compile(source, re.IGNORECASE)
+        return self._combined_re
 
     def is_excluded(self, path: str) -> bool:
         """Check if a path is protected by any ExcludeKey in this rule.

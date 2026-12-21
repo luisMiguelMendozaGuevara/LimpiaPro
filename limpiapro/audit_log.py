@@ -284,67 +284,6 @@ class AuditLogger:
         except Exception:  # nosec B110 - audit logging must not break operations
             # Losing audit lines must never fail the main operation.
             pass
-    
-    def analyze_errors(self) -> dict:
-        """Analyze the audit log to identify error patterns.
-        
-        Reads the entire audit log and aggregates failure statistics by
-        category and error code. Useful for identifying problematic
-        categories or recurring error types.
-        
-        Returns:
-            dict: Error statistics with keys:
-                - total_operations (int): Total number of logged operations.
-                - failures_by_category (dict[str, int]): Count of failures per category.
-                - failures_by_error_code (dict[int, int]): Count of failures per error code.
-                - most_problematic_categories (list[tuple[str, int]]): Top 10 categories
-                  by failure count, sorted descending.
-                  
-        Notes:
-            - Malformed lines: Silently skipped (JSONDecodeError, KeyError).
-            - Empty log: Returns {"total_operations": 0}.
-            - Performance: Reads the entire file into memory; not suitable for
-              very large logs (>100MB).
-        """
-        if not self.log_path.exists():
-            return {"total_operations": 0}
-        
-        failures_by_category = {}
-        failures_by_error_code = {}
-        total_ops = 0
-        
-        try:
-            with open(self.log_path, encoding="utf-8") as f:
-                for line in f:
-                    if not line.strip():
-                        continue
-                    try:
-                        record = json.loads(line)
-                        total_ops += 1
-                        if record.get("result") == "failed":
-                            cat = record.get("category", "unknown")
-                            code = record.get("error_code", 0)
-                            
-                            failures_by_category[cat] = failures_by_category.get(cat, 0) + 1
-                            failures_by_error_code[code] = failures_by_error_code.get(code, 0) + 1
-                    except (json.JSONDecodeError, KeyError):
-                        continue
-        except Exception:  # nosec B110 - malformed audit lines are ignored
-            pass
-        
-        # Sort by frequency
-        most_problematic = sorted(
-            failures_by_category.items(),
-            key=lambda x: x[1],
-            reverse=True
-        )
-        
-        return {
-            "total_operations": total_ops,
-            "failures_by_category": failures_by_category,
-            "failures_by_error_code": failures_by_error_code,
-            "most_problematic_categories": most_problematic[:10],
-        }
 
 
 # Singleton instance used throughout the application.

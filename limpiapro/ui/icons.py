@@ -321,8 +321,3 @@ def icon_size():
     """The standard logical icon size as a QSize."""
     from PySide6.QtCore import QSize
     return QSize(_ICON_SIZE, _ICON_SIZE)
-
-
-def _qsize():
-    """Deprecated alias kept for internal callers."""
-    return icon_size()

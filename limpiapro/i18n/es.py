@@ -5,7 +5,6 @@ STRINGS = {
     # ------------------------------------------------------- common
     "ui.continue_q": "Continuar?",
     "btn.refresh": "Refrescar",
-    "label.calculating": "calculando...",
     "label.scanning": "Escaneando...",
     "status.ready": "Listo",
     "msg.error_simple": "Error: {exc}",
@@ -15,7 +14,6 @@ STRINGS = {
     "col.size": "Tamano",
     "col.status": "Estado",
     "col.command": "Comando",
-    "col.user": "Usuario",
     "msg.recycle_emptied": "Papelera vaciada.",
     # ------------------------------------------------------- app
     "app.window_subtitle": "Limpiador de sistema",
@@ -70,8 +68,6 @@ STRINGS = {
     "drivers.status_installed": "Instalado",
     "drivers.status_reverted": "Revertido",
     "drivers.reboot_confirm": "Hay que reiniciar para terminar. Reiniciar ahora?",
-    "theme.dark": "Modo oscuro",
-    "theme.light": "Modo claro",
     "log.started_admin": "{app} {ver} iniciado. (administrador)",
     "log.started_no_admin": "{app} {ver} iniciado. (sin admin)",
     "status.analyzing": "Analizando sistema...",
@@ -79,11 +75,9 @@ STRINGS = {
     "status.analysis_done": "Analisis completado",
     "status.analyze_cancelled": "Analisis cancelado",
     "status.cached": "Resultados en cache de hace {age} - usa Analizar para refrescar",
-    "log.analyze_cancelled": "Analisis cancelado por el usuario.",
     "status.cleaning": "Limpiando...",
     "status.clean_done": "Limpieza completada - {size} liberados",
     "status.clean_cancelled": "Limpieza cancelada",
-    "log.clean_cancelled": "Limpieza cancelada por el usuario.",
     "log.total_freed": "Total liberado: {size}",
     "dialog.winapp_title": "Seleccionar archivo de reglas winapp2",
     "dialog.winapp_filter": "winapp2.ini",
@@ -91,27 +85,12 @@ STRINGS = {
     "log.winapp_loaded": ("Reglas winapp2 cargadas: {n} aplicaciones "
                           "de {path}"),
     "status.winapp_loaded": "{n} aplicaciones con reglas cargadas",
-    "log.winapp_none": ("No se detectaron reglas validas en el archivo "
-                        "seleccionado."),
-    "msg.winapp_none": ("No se detectaron reglas validas (o ningun "
-                        "programa coincide con las condiciones Detect=)."),
     "status.winapp_error": "Error al cargar reglas winapp2",
     "msg.winapp_error": "Error al parsear las reglas winapp2:\n{exc}",
     "log.cleaning_cat": "Limpiando: {label} ...",
     "log.recycle_line": "  Papelera: {msg}",
     "log.cat_cleaned": ("  Eliminados {n} elementos, {e} errores "
                         "({size} liberados)."),
-    "msg.clean_detail_base": ("Se eliminaran definitivamente los archivos "
-                              "temporales, la cache y el historial.\n"
-                              "RECOMENDACION: cierra los navegadores "
-                              "(Chrome, Edge, Firefox, etc.) antes de "
-                              "limpiar para evitar errores.\n"),
-    "msg.clean_detail_recycle": "\nATENCION: se vaciara la PAPELERA DE RECICLAJE.\n",
-    "msg.clean_detail_admin": ("\nAVISO: se requiere ejecutar como "
-                               "administrador para limpiar archivos del "
-                               "sistema.\n"),
-    "msg.clean_confirm": ("Se limpiaran:\n{names}\n\nTamano estimado: "
-                          "{size}\n\n{detail}\nContinuar?"),
     "msg.clean_confirm_heading": "Se limpiaran {n} categorias ({size})",
     "msg.clean_confirm_sub": ("Los archivos se eliminaran de forma "
                               "permanente. Marca Vista previa para ver "
@@ -140,14 +119,6 @@ STRINGS = {
     "preview.recycle_section": "== {label}: se vaciara la papelera ==",
     "preview.section": "== {label} ({shown} mostradas de {total} detectadas) ==",
     "msg.preview_error": "Error al recopilar la vista previa:\n{exc}",
-    "log.error_kind": "    {n} -> {kind}",
-    "errk.in_use": "archivo en uso",
-    "errk.access_denied": "acceso denegado",
-    "errk.not_found": "desaparecio durante el analisis",
-    "errk.readonly": "archivo de solo lectura",
-    "errk.dir_not_empty": "carpeta no vacia",
-    "errk.safety": "bloqueado por la politica de seguridad",
-    "errk.other": "otro",
     # ------------------------------------------------------- clean page
     "clean.title": "Limpieza del sistema",
     "clean.subtitle": ("Selecciona lo que quieres limpiar. Nada se "
@@ -169,34 +140,8 @@ STRINGS = {
     "clean.recycle_empty": "papelera vacia",
     "clean.is_clean": "limpio",
     "clean.n_files": "{n} archivos",
-    "clean.safety_note": ("El borrado pasa por la politica de seguridad "
-                          "central (SafetyGuard): las carpetas protegidas "
-                          "(Documents, Desktop, Downloads, ...) y sus "
-                          "subcarpetas nunca se eliminan."),
     # ------------------------------------------------------- qt UI
-    "nav.home": "Inicio",
-    "nav.results": "Resultados",
     "nav.settings": "Configuracion",
-    "home.title": "Bienvenido a LimpiaPro",
-    "home.subtitle": "Analiza tu sistema y libera espacio de forma segura.",
-    "home.stat_junk": "Basura encontrada",
-    "home.stat_categories": "Categorias",
-    "home.stat_status": "Ultimo analisis",
-    "home.stat_files": "{n} archivos detectados",
-    "home.btn_analyze": "Analizar ahora",
-    "home.btn_go_clean": "Ir a Limpieza",
-    "home.btn_go_results": "Ver Resultados",
-    "home.safety_note": ("Seguridad: la limpieza pasa por SafetyGuard. "
-                         "Las carpetas personales (Documents, Desktop, "
-                         "Downloads, Pictures, Music, Videos) y sus "
-                         "subcarpetas nunca pueden eliminarse."),
-    "results.title": "Resultados",
-    "results.subtitle": "Detalle por categoria y resultado final de la limpieza.",
-    "results.col_files": "Archivos",
-    "results.summary": ("Limpieza completada: {freed} liberados, "
-                        "{removed} elementos, {errors} errores."),
-    "results.empty": "Sin resultados. Ejecuta un analisis primero.",
-    "results.btn_go_clean": "Ir a Limpieza",
     "settings.title": "Configuracion",
     "settings.subtitle": "Preferencias de la aplicacion.",
     "settings.group_appearance": "Apariencia",
@@ -218,7 +163,6 @@ STRINGS = {
     "settings.cache": "Cache",
     "settings.logs": "Logs",
     "settings.data_dir": "Datos de usuario",
-    "settings.group_about": "Acerca de",
     "settings.saved": "Guardado.",
     # ------------------------------------------------------- categories
     "cat.temp.label": "Archivos temporales del sistema",
@@ -251,7 +195,6 @@ STRINGS = {
     # ------------------------------------------------------- widgets
     "msg.select_one": "Selecciona un elemento en la lista.",
     "msg.select_one_error": "Error: no se pudo localizar el elemento seleccionado.",
-    "msg.select_many_error": "Error: no se pudo localizar la seleccion.",
     # ------------------------------------------------------- log page
     "logpage.title": "Registro de actividad",
     # ------------------------------------------------------- startup page

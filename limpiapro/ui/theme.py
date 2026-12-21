@@ -21,12 +21,9 @@ import os
 
 # Status palette (identical to the legacy theme).
 ORANGE = "#e65100"
-ORANGE_HOVER = "#ef6c00"
 GREEN = "#2e7d32"
-GREEN_HOVER = "#388e3c"
 GREEN_TEXT = "#2e9e5b"
 RED = "#c62828"
-RED_HOVER = "#d32f2f"
 MUTED = "#9aa0a6"
 ACCENT_FALLBACK = "#0067c0"
 

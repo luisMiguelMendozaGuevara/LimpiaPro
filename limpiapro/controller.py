@@ -108,9 +108,8 @@ class AnalysisWorker(QObject):
     """Scan every category once, caching the results at the end.
 
     Progress is per-category (label, fraction): the fraction is estimated
-    against the previous run's file count (or 1 when unknown), matching
-    the legacy coordinator's behavior. All disk work happens here, on the
-    worker thread."""
+    against the previous run's file count (or 1 when unknown). All disk work
+    happens here, on the worker thread."""
 
     progress = Signal(str, float)   # (category label, fraction 0..1)
     category_done = Signal(str)     # category key finished
